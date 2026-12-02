@@ -217,6 +217,7 @@ Route::prefix('v1')->group(function () {
         Route::delete('item-costings/{itemCosting}/items/{item}', [ItemCostingController::class, 'destroyItem']);
 
         // Furnace Log Sheet (production)
+        Route::get('furnace-logs/heat-count', [FurnaceLogController::class, 'heatCount']);
         Route::apiResource('furnace-logs', FurnaceLogController::class)
             ->parameters(['furnace-logs' => 'furnaceLog']);
         Route::delete('furnace-logs/{furnaceLog}/items/{item}', [FurnaceLogController::class, 'destroyItem']);

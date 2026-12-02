@@ -11,7 +11,7 @@ class FurnaceLogController extends ApiController
 {
     public function __construct(private FurnaceLogService $furnaceLogService)
     {
-        $this->middleware($this->lookupPermission('read furnace-logs', 'furnace-logs'))->only(['index', 'show']);
+        $this->middleware($this->lookupPermission('read furnace-logs', 'furnace-logs'))->only(['index', 'show', 'heatCount']);
         $this->middleware('permission:write furnace-logs')->only(['store']);
         $this->middleware('permission:modify furnace-logs')->only(['update']);
         $this->middleware('permission:delete furnace-logs')->only(['destroy', 'destroyItem']);
@@ -28,6 +28,17 @@ class FurnaceLogController extends ApiController
         );
 
         return $this->paginated('Furnace logs retrieved', FurnaceLogResource::collection($logs), $logs);
+    }
+
+    public function heatCount(Request $request)
+    {
+        $data = $request->validate([
+            'furnace_id' => ['required', 'integer', 'exists:item_master,id'],
+        ]);
+
+        $counts = $this->furnaceLogService->getHeatCount($data['furnace_id']);
+
+        return $this->success('Furnace heat count retrieved', $counts);
     }
 
     public function show(FurnaceLog $furnaceLog)

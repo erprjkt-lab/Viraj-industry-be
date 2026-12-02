@@ -3,6 +3,7 @@
 namespace App\Repositories;
 
 use App\Models\FurnaceLog;
+use App\Models\FurnaceLogItem;
 
 class FurnaceLogRepository
 {
@@ -56,5 +57,17 @@ class FurnaceLogRepository
         $log = $this->model->findOrFail($id);
 
         return $log->delete();
+    }
+
+    public function lifetimeHeatCount(int $furnaceId): int
+    {
+        return FurnaceLogItem::whereHas('furnaceLog', fn ($q) => $q->where('furnace_id', $furnaceId))->count();
+    }
+
+    public function heatCountSince(int $furnaceId, string $date): int
+    {
+        return FurnaceLogItem::whereHas('furnaceLog', fn ($q) => $q->where('furnace_id', $furnaceId)
+            ->whereDate('log_date', '>=', $date))
+            ->count();
     }
 }

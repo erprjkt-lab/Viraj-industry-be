@@ -847,6 +847,7 @@ return [
             'controllers' => [FurnaceLogController::class],
             'action_overrides' => [
                 'destroyItem' => 'delete',
+                'heatCount' => 'read',
             ],
         ],
 

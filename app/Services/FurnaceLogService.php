@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\MaintenanceLog;
 use App\Repositories\FurnaceLogItemRepository;
 use App\Repositories\FurnaceLogRepository;
 use Illuminate\Support\Facades\Auth;
@@ -13,6 +14,27 @@ class FurnaceLogService
         protected FurnaceLogRepository $repo,
         protected FurnaceLogItemRepository $itemRepo,
     ) {
+    }
+
+    public function getHeatCount(int $furnaceId): array
+    {
+        $lastMaintenance = MaintenanceLog::where('machine_id', $furnaceId)
+            ->where('status', MaintenanceLog::STATUS_COMPLETED)
+            ->whereNotNull('completed_at')
+            ->latest('completed_at')
+            ->first();
+
+        $lifetimeTotal = $this->repo->lifetimeHeatCount($furnaceId);
+        $heatsSinceMaintenance = $lastMaintenance
+            ? $this->repo->heatCountSince($furnaceId, $lastMaintenance->completed_at->toDateString())
+            : $lifetimeTotal;
+
+        return [
+            'furnace_id' => $furnaceId,
+            'lifetime_total' => $lifetimeTotal,
+            'last_maintenance_completed_at' => $lastMaintenance?->completed_at?->toDateString(),
+            'heats_since_maintenance' => $heatsSinceMaintenance,
+        ];
     }
 
     public function getLogs(int $perPage, ?string $search, ?int $furnaceId, ?string $dateFrom, ?string $dateTo)
