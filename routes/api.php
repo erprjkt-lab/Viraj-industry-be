@@ -38,6 +38,7 @@ use App\Http\Controllers\Api\v1\JobCardChallanController;
 use App\Http\Controllers\Api\v1\JobCardChallanRequestController;
 use App\Http\Controllers\Api\v1\JobCardController;
 use App\Http\Controllers\Api\v1\JobCardMovementController;
+use App\Http\Controllers\Api\v1\ItemCostingController;
 use App\Http\Controllers\Api\v1\JobCardQtyRevisionController;
 use App\Http\Controllers\Api\v1\LabourCostController;
 use App\Http\Controllers\Api\v1\LocationController;
@@ -208,6 +209,11 @@ Route::prefix('v1')->group(function () {
         // Labour Cost Per Kg (production costing)
         Route::apiResource('labour-cost-per-kg', LabourCostController::class)
             ->parameters(['labour-cost-per-kg' => 'labourCost']);
+
+        // Item Costing / Pattern Costing (production costing)
+        Route::apiResource('item-costings', ItemCostingController::class)
+            ->parameters(['item-costings' => 'itemCosting']);
+        Route::delete('item-costings/{itemCosting}/items/{item}', [ItemCostingController::class, 'destroyItem']);
 
         // Combined item picker across types in one call (?types=fg,rm,consumable&search=...)
         Route::get('items', [ItemController::class, 'index']);

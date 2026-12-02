@@ -31,6 +31,7 @@ use App\Http\Controllers\Api\v1\JobCardChallanController;
 use App\Http\Controllers\Api\v1\JobCardChallanRequestController;
 use App\Http\Controllers\Api\v1\JobCardController;
 use App\Http\Controllers\Api\v1\JobCardMovementController;
+use App\Http\Controllers\Api\v1\ItemCostingController;
 use App\Http\Controllers\Api\v1\JobCardQtyRevisionController;
 use App\Http\Controllers\Api\v1\LabourCostController;
 use App\Http\Controllers\Api\v1\LocationController;
@@ -820,6 +821,19 @@ return [
             'sequence' => 50,
             'actions' => ['read', 'write', 'modify', 'delete'],
             'controllers' => [LabourCostController::class],
+        ],
+
+        'item-costings' => [
+            'label' => 'Item Costing',
+            'icon' => 'layers',
+            'route' => 'item-costings',
+            'parent_key' => 'production',
+            'sequence' => 51,
+            'actions' => ['read', 'write', 'modify', 'delete'],
+            'controllers' => [ItemCostingController::class],
+            'action_overrides' => [
+                'destroyItem' => 'delete',
+            ],
         ],
 
         // ── Maintenance ─────────────────────────────────────────────────
