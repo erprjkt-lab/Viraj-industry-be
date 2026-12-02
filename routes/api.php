@@ -38,6 +38,7 @@ use App\Http\Controllers\Api\v1\JobCardChallanController;
 use App\Http\Controllers\Api\v1\JobCardChallanRequestController;
 use App\Http\Controllers\Api\v1\JobCardController;
 use App\Http\Controllers\Api\v1\JobCardMovementController;
+use App\Http\Controllers\Api\v1\FurnaceLogController;
 use App\Http\Controllers\Api\v1\ItemCostingController;
 use App\Http\Controllers\Api\v1\JobCardQtyRevisionController;
 use App\Http\Controllers\Api\v1\LabourCostController;
@@ -214,6 +215,11 @@ Route::prefix('v1')->group(function () {
         Route::apiResource('item-costings', ItemCostingController::class)
             ->parameters(['item-costings' => 'itemCosting']);
         Route::delete('item-costings/{itemCosting}/items/{item}', [ItemCostingController::class, 'destroyItem']);
+
+        // Furnace Log Sheet (production)
+        Route::apiResource('furnace-logs', FurnaceLogController::class)
+            ->parameters(['furnace-logs' => 'furnaceLog']);
+        Route::delete('furnace-logs/{furnaceLog}/items/{item}', [FurnaceLogController::class, 'destroyItem']);
 
         // Combined item picker across types in one call (?types=fg,rm,consumable&search=...)
         Route::get('items', [ItemController::class, 'index']);

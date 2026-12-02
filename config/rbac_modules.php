@@ -31,6 +31,7 @@ use App\Http\Controllers\Api\v1\JobCardChallanController;
 use App\Http\Controllers\Api\v1\JobCardChallanRequestController;
 use App\Http\Controllers\Api\v1\JobCardController;
 use App\Http\Controllers\Api\v1\JobCardMovementController;
+use App\Http\Controllers\Api\v1\FurnaceLogController;
 use App\Http\Controllers\Api\v1\ItemCostingController;
 use App\Http\Controllers\Api\v1\JobCardQtyRevisionController;
 use App\Http\Controllers\Api\v1\LabourCostController;
@@ -831,6 +832,19 @@ return [
             'sequence' => 51,
             'actions' => ['read', 'write', 'modify', 'delete'],
             'controllers' => [ItemCostingController::class],
+            'action_overrides' => [
+                'destroyItem' => 'delete',
+            ],
+        ],
+
+        'furnace-logs' => [
+            'label' => 'Furnace Log Sheet',
+            'icon' => 'thermometer',
+            'route' => 'furnace-logs',
+            'parent_key' => 'production',
+            'sequence' => 52,
+            'actions' => ['read', 'write', 'modify', 'delete'],
+            'controllers' => [FurnaceLogController::class],
             'action_overrides' => [
                 'destroyItem' => 'delete',
             ],
