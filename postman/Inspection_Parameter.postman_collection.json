@@ -1,0 +1,239 @@
+{
+  "info": {
+    "_postman_id": "d6f9b3c1-8a4e-4d7c-b1f2-inspection-parameter-0001",
+    "name": "Inspection Parameter API",
+    "description": "CRUD endpoints for inspection_parameters — a per-item, per-process control-plan master (product/process characteristics, spec, tolerance, gauge, sampling frequency, reaction plan). This table's id is what inspection_readings (FIR) will reference as parameter_id. Run \"Auth - Login\" first — it saves {{token}} as a global variable, so this works even with \"No Environment\" selected. Every protected request sends an explicit Authorization header.\n\nList/Create are nested under the item (items/{item}/inspection-parameters); Update/Delete are flat by the parameter's own id (inspection-parameters/{id}) — same split pattern as Item BOM.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000", "type": "string" },
+    { "key": "item_id", "value": "7", "type": "string", "description": "Machined Bracket Assembly (FG)" },
+    { "key": "process_id", "value": "48", "type": "string", "description": "Inspection" },
+    { "key": "inspection_parameter_id", "value": "13", "type": "string", "description": "Outer Diameter param, item 7, Inspection process" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Auth - Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login succeeded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.token) {",
+                  "    pm.globals.set('token', body.data.token);",
+                  "    pm.environment.set('token', body.data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"username\": \"admin\",\n    \"password\": \"password\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/login",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "login"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Inspection Parameter",
+      "item": [
+        {
+          "name": "Inspection Parameters - List (by item)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/items/{{item_id}}/inspection-parameters",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "items", "{{item_id}}", "inspection-parameters"]
+            }
+          }
+        },
+        {
+          "name": "Inspection Parameters - List (filter by process)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/items/{{item_id}}/inspection-parameters?process_id={{process_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "items", "{{item_id}}", "inspection-parameters"],
+              "query": [{ "key": "process_id", "value": "{{process_id}}" }]
+            }
+          }
+        },
+        {
+          "name": "Inspection Parameter - Create (Product characteristic)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('inspection_parameter_id', body.data.id);",
+                  "    pm.environment.set('inspection_parameter_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_id\": {{process_id}},\n    \"param_type\": 1,\n    \"parameter\": \"Outer Diameter\",\n    \"specification\": \"10 +/- 0.1 mm\",\n    \"min\": 9.9,\n    \"max\": 10.1,\n    \"machine_tool\": \"CNC Lathe 3\",\n    \"instrument\": \"Vernier Caliper\",\n    \"char_class\": \"CC\",\n    \"size\": \"5\",\n    \"frequency\": 1,\n    \"freq_unit\": \"Lot\",\n    \"reaction_plan\": \"Segregate and re-inspect; notify QC lead if 2 consecutive lots fail\",\n    \"control_method\": \"SPC,Visual\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/items/{{item_id}}/inspection-parameters",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "items", "{{item_id}}", "inspection-parameters"]
+            }
+          }
+        },
+        {
+          "name": "Inspection Parameter - Update",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"max\": 10.2\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-parameters/{{inspection_parameter_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-parameters", "{{inspection_parameter_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Inspection Parameter - Delete",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-parameters/{{inspection_parameter_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-parameters", "{{inspection_parameter_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Guard Rules (expected failures)",
+      "item": [
+        {
+          "name": "[422] Create rejects max less than min",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_id\": {{process_id}},\n    \"param_type\": 1,\n    \"parameter\": \"Length\",\n    \"specification\": \"100mm\",\n    \"min\": 10,\n    \"max\": 5\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/items/{{item_id}}/inspection-parameters",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "items", "{{item_id}}", "inspection-parameters"]
+            }
+          }
+        },
+        {
+          "name": "[422] Create rejects an invalid freq_unit",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_id\": {{process_id}},\n    \"param_type\": 1,\n    \"parameter\": \"Hardness\",\n    \"specification\": \"45-50 HRC\",\n    \"freq_unit\": \"Days\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/items/{{item_id}}/inspection-parameters",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "items", "{{item_id}}", "inspection-parameters"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

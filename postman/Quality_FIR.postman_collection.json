@@ -1,0 +1,1369 @@
+{
+  "info": {
+    "_postman_id": "e7a2c9d4-5b3f-4e8a-9c1d-quality-fir-0001",
+    "name": "Quality (IPR / FIR / IIR) API",
+    "description": "In-Process (IPR), Final (FIR) and Incoming (IIR) Inspection Reports — all three share one table/lifecycle (inspection_reports + inspection_readings) distinguished by report_type (1=IPR, 2=FIR, 3=IIR), but this collection is organized by TYPE, not by resource: the \"IPR\", \"FIR\" and \"IIR\" folders below are each fully self-contained — List, Create, Create-with-nested-readings, Show, Readings, Submit, Approve, Download PDF, and that type's guard-rule (expected-failure) checks all live together in the one folder.\n\nRun \"Auth - Login\" first — it saves {{token}} as a global variable, so this works even with \"No Environment\" selected. Every protected request sends an explicit Authorization header.\n\nIPR/FIR are created against a job card (job_card_id + process_id required, grn_id/grn_item_id null). IIR is created against a GRN line item instead (grn_item_id required, job_card_id/process_id null) via 'grn-items/{grnItem}/iir-reports' — everything downstream (show/submit/approve/readings/pdf) is the same generic 'inspection-reports/{id}/...' route regardless of type, so each folder just points that generic route at its own id variable (ipr_report_id / fir_report_id / iir_report_id).\n\nFIR is gated at the Process Master level: a process must have inspection_required=true before a FIR (report_type: 2) can be created against it — trying to create one against a process where that flag is false returns 422. This is how the system decides which route step is 'the' final inspection point, instead of guessing from route sequence. IPR (report_type: 1) has no such gate; it stays ad-hoc on any process, by design.\n\nEach reading references an Inspection Parameter (see the Inspection_Parameter collection) by parameter_id — its tolerance_min/tolerance_max are snapshotted onto the reading at creation time, and result (1=pass/2=fail) is auto-computed from measured_value vs that snapshot. Before filling a report's readings, GET inspection-reports/{id}/fillable-parameters to get the exact parameter list the form should offer: it filters inspection_parameters by this report's item_id (+ process_id too, for IPR/FIR) AND control_method equal to 'IIR'/'IPR'/'FIR' matching this report's type — control_method is otherwise free text for a parameter's real control method (e.g. 'SPC,Visual'), so a parameter only shows up on a report's form once it's explicitly tagged with that exact report-type string. sampling_qty is entered once at the report level (not per reading) — it's the size of the physical sample drawn, and every reading under that report is measured against the same sample.\n\nBoth create endpoints also accept an optional nested `readings` array so header + every reading can be saved in one atomic call — see each folder's \"...Create (header + readings, single call)\" request. Report lifecycle is strict: draft(0) -> submitted(1) -> approved(2); readings only while draft; submit needs >=1 reading; approve needs submitted. Per design, this module NEVER blocks or reverses stock — GRN's own QC-accept step (see Grn collection) remains the only thing that gates stock-in for IIR, exactly as the Phase 4 automatic production-receipt post is untouched by IPR/FIR. The one exception: for Raw Material item lines specifically, GRN's QC save now REQUIRES an approved IIR to exist for that grn_item_id first (422 on 'grn_item_id' otherwise) — non-RM item types have no such requirement. IIR itself still doesn't touch stock; QC remains the only thing that does.\n\nEach folder is ordered so it can be run top-to-bottom via Collection Runner/newman and every guard-rule check still lands on the correct precondition (e.g. the \"rejects a report with no readings\" check runs right after Create, before any reading is added).\n\nSeeded demo data: job_card_id 39 (JC-0001, item 7), process_id 48 (Inspection), inspection_parameter_id 13 (Outer Diameter, item 7, 9.9-10.1mm) and grn_item_id 32 (GRN-0001) are available from earlier phases. The *_report_id variables start empty and are filled in automatically by that folder's Create request.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000", "type": "string" },
+    { "key": "job_card_id", "value": "39", "type": "string", "description": "JC-0001, item 7" },
+    { "key": "process_id", "value": "48", "type": "string", "description": "Inspection" },
+    { "key": "parameter_id", "value": "13", "type": "string", "description": "Outer Diameter, 9.9-10.1mm, item 7" },
+    { "key": "grn_item_id", "value": "32", "type": "string", "description": "GRN-0001 line item" },
+    { "key": "ipr_report_id", "value": "", "type": "string", "description": "Set automatically by 'IPR Report - Create'" },
+    { "key": "fir_report_id", "value": "", "type": "string", "description": "Set automatically by 'FIR Report - Create'" },
+    { "key": "iir_report_id", "value": "", "type": "string", "description": "Set automatically by 'IIR Report - Create'" },
+    { "key": "quick_ipr_report_id", "value": "", "type": "string", "description": "Set by 'Fill Report - Minimal Flow / IPR / 1. Create'" },
+    { "key": "quick_fir_report_id", "value": "", "type": "string", "description": "Set by 'Fill Report - Minimal Flow / FIR / 1. Create'" },
+    { "key": "quick_iir_report_id", "value": "", "type": "string", "description": "Set by 'Fill Report - Minimal Flow / IIR / 1. Create'" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Auth - Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login succeeded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.token) {",
+                  "    pm.globals.set('token', body.data.token);",
+                  "    pm.environment.set('token', body.data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"username\": \"admin\",\n    \"password\": \"password\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/login",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "login"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Worklist (job cards needing IPR/FIR)",
+      "description": "Backs the Quality IPR/FIR list pages: every in-progress job card flattened one row per route process, scoped to report_type, and only where that item/process actually has an inspection parameter defined for the control method (so there's always something to fill). IPR considers every route step; FIR only the last one. Each row carries report_count (not a single status) since a process can have multiple reports filed against it over time.",
+      "item": [
+        {
+          "name": "IPR Worklist",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/reports/inspection-worklist?report_type=1",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "reports", "inspection-worklist"],
+              "query": [{ "key": "report_type", "value": "1" }]
+            }
+          }
+        },
+        {
+          "name": "FIR Worklist",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/reports/inspection-worklist?report_type=2",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "reports", "inspection-worklist"],
+              "query": [{ "key": "report_type", "value": "2" }]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Fill Report - Minimal Flow (3 calls)",
+      "description": "Everything a frontend 'fill inspection report' screen actually needs to call — nothing else. The full IPR/FIR/IIR folders below include List/Show (viewing), a second alternate Create, standalone Readings endpoints (only needed if NOT using nested readings), 3 guard-rule test requests, and PDF (printing) — none of those are part of filling a report. This folder is just: Create (with nested readings) -> Submit -> Approve, once per type. Uses its own quick_*_report_id variables so running this doesn't disturb the full folders' state.",
+      "item": [
+        {
+          "name": "IPR",
+          "item": [
+            {
+              "name": "1. Create (header + readings)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Created', function () {",
+                      "    pm.response.to.have.status(201);",
+                      "});",
+                      "const body = pm.response.json();",
+                      "if (body && body.data && body.data.id) {",
+                      "    pm.globals.set('quick_ipr_report_id', body.data.id);",
+                      "    pm.environment.set('quick_ipr_report_id', body.data.id);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Accept", "value": "application/json" },
+                  { "key": "Content-Type", "value": "application/json" },
+                  { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"process_id\": {{process_id}},\n    \"report_type\": 1,\n    \"sampling_qty\": 5,\n    \"readings\": [\n        { \"parameter_id\": {{parameter_id}}, \"measured_value\": 10.0 }\n    ]\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/inspection-reports",
+                  "host": ["{{base_url}}"],
+                  "path": ["api", "v1", "job-cards", "{{job_card_id}}", "inspection-reports"]
+                }
+              }
+            },
+            {
+              "name": "2. Submit",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Accept", "value": "application/json" },
+                  { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/inspection-reports/{{quick_ipr_report_id}}/submit",
+                  "host": ["{{base_url}}"],
+                  "path": ["api", "v1", "inspection-reports", "{{quick_ipr_report_id}}", "submit"]
+                }
+              }
+            },
+            {
+              "name": "3. Approve",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Accept", "value": "application/json" },
+                  { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/inspection-reports/{{quick_ipr_report_id}}/approve",
+                  "host": ["{{base_url}}"],
+                  "path": ["api", "v1", "inspection-reports", "{{quick_ipr_report_id}}", "approve"]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "FIR",
+          "item": [
+            {
+              "name": "1. Create (header + readings)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Created', function () {",
+                      "    pm.response.to.have.status(201);",
+                      "});",
+                      "const body = pm.response.json();",
+                      "if (body && body.data && body.data.id) {",
+                      "    pm.globals.set('quick_fir_report_id', body.data.id);",
+                      "    pm.environment.set('quick_fir_report_id', body.data.id);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Accept", "value": "application/json" },
+                  { "key": "Content-Type", "value": "application/json" },
+                  { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"process_id\": {{process_id}},\n    \"report_type\": 2,\n    \"sampling_qty\": 5,\n    \"ok_qty\": 9,\n    \"rejected_qty\": 1,\n    \"readings\": [\n        { \"parameter_id\": {{parameter_id}}, \"measured_value\": 10.0 }\n    ]\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/inspection-reports",
+                  "host": ["{{base_url}}"],
+                  "path": ["api", "v1", "job-cards", "{{job_card_id}}", "inspection-reports"]
+                }
+              },
+              "description": "Requires process_id to have inspection_required=true (seeded process_id 48 already does)."
+            },
+            {
+              "name": "2. Submit",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Accept", "value": "application/json" },
+                  { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/inspection-reports/{{quick_fir_report_id}}/submit",
+                  "host": ["{{base_url}}"],
+                  "path": ["api", "v1", "inspection-reports", "{{quick_fir_report_id}}", "submit"]
+                }
+              }
+            },
+            {
+              "name": "3. Approve",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Accept", "value": "application/json" },
+                  { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/inspection-reports/{{quick_fir_report_id}}/approve",
+                  "host": ["{{base_url}}"],
+                  "path": ["api", "v1", "inspection-reports", "{{quick_fir_report_id}}", "approve"]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "IIR",
+          "item": [
+            {
+              "name": "1. Create (header + readings)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Created', function () {",
+                      "    pm.response.to.have.status(201);",
+                      "});",
+                      "const body = pm.response.json();",
+                      "if (body && body.data && body.data.id) {",
+                      "    pm.globals.set('quick_iir_report_id', body.data.id);",
+                      "    pm.environment.set('quick_iir_report_id', body.data.id);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Accept", "value": "application/json" },
+                  { "key": "Content-Type", "value": "application/json" },
+                  { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"sampling_qty\": 5,\n    \"readings\": [\n        { \"parameter_id\": {{parameter_id}}, \"measured_value\": 10.0 }\n    ]\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/v1/grn-items/{{grn_item_id}}/iir-reports",
+                  "host": ["{{base_url}}"],
+                  "path": ["api", "v1", "grn-items", "{{grn_item_id}}", "iir-reports"]
+                }
+              }
+            },
+            {
+              "name": "2. Submit",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Accept", "value": "application/json" },
+                  { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/inspection-reports/{{quick_iir_report_id}}/submit",
+                  "host": ["{{base_url}}"],
+                  "path": ["api", "v1", "inspection-reports", "{{quick_iir_report_id}}", "submit"]
+                }
+              }
+            },
+            {
+              "name": "3. Approve",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Accept", "value": "application/json" },
+                  { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/inspection-reports/{{quick_iir_report_id}}/approve",
+                  "host": ["{{base_url}}"],
+                  "path": ["api", "v1", "inspection-reports", "{{quick_iir_report_id}}", "approve"]
+                }
+              },
+              "description": "For Raw Material GRN lines, an approved IIR is now a hard prerequisite for GRN's QC save (PATCH grn-items/{grnItem}/qc 422s on 'grn_item_id' without one)."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "IPR (In-Process Inspection Report)",
+      "item": [
+        {
+          "name": "IPR Reports - List (by job card)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/inspection-reports",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "inspection-reports"]
+            }
+          },
+          "description": "Lists IPR and FIR reports together (both live under the same job-card endpoint) — filter by report_type client-side if needed."
+        },
+        {
+          "name": "IPR Report - Create",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('ipr_report_id', body.data.id);",
+                  "    pm.environment.set('ipr_report_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_id\": {{process_id}},\n    \"report_type\": 1,\n    \"sampling_qty\": 5\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/inspection-reports",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "inspection-reports"]
+            }
+          },
+          "description": "report_type: 1 = IN_PROCESS. Ad-hoc/manual — can be created at any process step, any number of times, and never gates the job card's automatic production-receipt stock post. Saves id into {{ipr_report_id}}."
+        },
+        {
+          "name": "IPR Report - Create (header + readings, single call)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created with nested readings', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.data.readings.length).to.eql(2);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_id\": {{process_id}},\n    \"report_type\": 1,\n    \"sampling_qty\": 5,\n    \"readings\": [\n        { \"parameter_id\": {{parameter_id}}, \"measured_value\": 10.0 },\n        { \"parameter_id\": {{parameter_id}}, \"measured_value\": 10.05 }\n    ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/inspection-reports",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "inspection-reports"]
+            }
+          },
+          "description": "Header and every reading are saved together, atomically, in one call — an alternative to Create + N separate 'Reading - Record' calls. Does not overwrite {{ipr_report_id}}; this is a standalone demo, check the response body directly for this call's own id."
+        },
+        {
+          "name": "IPR Report - Show",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{ipr_report_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{ipr_report_id}}"]
+            }
+          }
+        },
+        {
+          "name": "IPR Report - Fillable Parameters (list to show on the fill-in form)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{ipr_report_id}}/fillable-parameters",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{ipr_report_id}}", "fillable-parameters"]
+            }
+          },
+          "description": "Returns inspection_parameters where item_id + process_id match this report AND control_method = 'IPR' — this is what a fill-in form should loop over to know which readings to collect. Empty by default: seeded parameter_id 13 has control_method='SPC,Visual' (a real control-method value, not a report-type tag), so it won't appear here — create a parameter with control_method set to exactly 'IPR' (same item_id/process_id as this report) via the Inspection_Parameter collection to see a result."
+        },
+        {
+          "name": "[422] IPR Submit rejects a report with no readings",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{ipr_report_id}}/submit",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{ipr_report_id}}", "submit"]
+            }
+          },
+          "description": "Runs right after Create, before any reading exists on {{ipr_report_id}} — keep this position if re-ordering the folder."
+        },
+        {
+          "name": "IPR Readings - List (by report)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{ipr_report_id}}/readings",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{ipr_report_id}}", "readings"]
+            }
+          }
+        },
+        {
+          "name": "IPR Reading - Record (within tolerance, pass)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"parameter_id\": {{parameter_id}},\n    \"measured_value\": 10.0\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{ipr_report_id}}/readings",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{ipr_report_id}}", "readings"]
+            }
+          }
+        },
+        {
+          "name": "IPR Reading - Record (out of tolerance, fail)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"parameter_id\": {{parameter_id}},\n    \"measured_value\": 10.5\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{ipr_report_id}}/readings",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{ipr_report_id}}", "readings"]
+            }
+          }
+        },
+        {
+          "name": "[422] IPR Approve rejects a report still in draft",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{ipr_report_id}}/approve",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{ipr_report_id}}", "approve"]
+            }
+          },
+          "description": "Runs after readings are recorded but before Submit — {{ipr_report_id}} is still draft here, so approving it directly 422s."
+        },
+        {
+          "name": "IPR Report - Submit",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{ipr_report_id}}/submit",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{ipr_report_id}}", "submit"]
+            }
+          }
+        },
+        {
+          "name": "[422] IPR Reading rejected once report is submitted",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"parameter_id\": {{parameter_id}},\n    \"measured_value\": 10.0\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{ipr_report_id}}/readings",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{ipr_report_id}}", "readings"]
+            }
+          },
+          "description": "Runs right after Submit — {{ipr_report_id}} is now submitted, so adding a reading 422s."
+        },
+        {
+          "name": "IPR Report - Approve",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{ipr_report_id}}/approve",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{ipr_report_id}}", "approve"]
+            }
+          }
+        },
+        {
+          "name": "IPR Report - Download PDF",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('PDF downloaded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/pdf');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{ipr_report_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{ipr_report_id}}", "pdf"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "FIR (Final Inspection Report)",
+      "item": [
+        {
+          "name": "FIR Reports - List (by job card)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/inspection-reports",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "inspection-reports"]
+            }
+          },
+          "description": "Lists IPR and FIR reports together (both live under the same job-card endpoint) — filter by report_type client-side if needed."
+        },
+        {
+          "name": "FIR Report - Create",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('fir_report_id', body.data.id);",
+                  "    pm.environment.set('fir_report_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_id\": {{process_id}},\n    \"report_type\": 2,\n    \"sampling_qty\": 5,\n    \"ok_qty\": 9,\n    \"rejected_qty\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/inspection-reports",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "inspection-reports"]
+            }
+          },
+          "description": "report_type: 2 = FINAL (also the default if omitted). Saves id into {{fir_report_id}}. Gated: process_id must be a process with inspection_required=true (see Process Master) — seeded process_id 48 (Inspection) has this enabled. Creating FIR against a process where inspection_required is false returns 422. IPR has no such gate — it can be created against any process."
+        },
+        {
+          "name": "FIR Report - Create (header + readings, single call)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created with nested readings', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.data.readings.length).to.eql(2);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_id\": {{process_id}},\n    \"report_type\": 2,\n    \"sampling_qty\": 5,\n    \"ok_qty\": 9,\n    \"rejected_qty\": 1,\n    \"readings\": [\n        { \"parameter_id\": {{parameter_id}}, \"measured_value\": 10.0 },\n        { \"parameter_id\": {{parameter_id}}, \"measured_value\": 10.05 }\n    ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/inspection-reports",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "inspection-reports"]
+            }
+          },
+          "description": "Header and every reading are saved together, atomically, in one call. Does not overwrite {{fir_report_id}}; this is a standalone demo, check the response body directly for this call's own id."
+        },
+        {
+          "name": "FIR Report - Show",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{fir_report_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{fir_report_id}}"]
+            }
+          }
+        },
+        {
+          "name": "FIR Report - Fillable Parameters (list to show on the fill-in form)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{fir_report_id}}/fillable-parameters",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{fir_report_id}}", "fillable-parameters"]
+            }
+          },
+          "description": "Returns inspection_parameters where item_id + process_id match this report AND control_method = 'FIR'. Empty by default: seeded parameter_id 13 has control_method='SPC,Visual', so it won't appear — create a parameter with control_method set to exactly 'FIR' (same item_id/process_id as this report) via the Inspection_Parameter collection to see a result."
+        },
+        {
+          "name": "[422] FIR Submit rejects a report with no readings",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{fir_report_id}}/submit",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{fir_report_id}}", "submit"]
+            }
+          },
+          "description": "Runs right after Create, before any reading exists on {{fir_report_id}} — keep this position if re-ordering the folder."
+        },
+        {
+          "name": "FIR Readings - List (by report)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{fir_report_id}}/readings",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{fir_report_id}}", "readings"]
+            }
+          }
+        },
+        {
+          "name": "FIR Reading - Record (within tolerance, pass)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"parameter_id\": {{parameter_id}},\n    \"measured_value\": 10.0\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{fir_report_id}}/readings",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{fir_report_id}}", "readings"]
+            }
+          }
+        },
+        {
+          "name": "FIR Reading - Record (out of tolerance, fail)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"parameter_id\": {{parameter_id}},\n    \"measured_value\": 10.5\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{fir_report_id}}/readings",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{fir_report_id}}", "readings"]
+            }
+          }
+        },
+        {
+          "name": "[422] FIR Approve rejects a report still in draft",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{fir_report_id}}/approve",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{fir_report_id}}", "approve"]
+            }
+          },
+          "description": "Runs after readings are recorded but before Submit — {{fir_report_id}} is still draft here, so approving it directly 422s."
+        },
+        {
+          "name": "FIR Report - Submit",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{fir_report_id}}/submit",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{fir_report_id}}", "submit"]
+            }
+          }
+        },
+        {
+          "name": "[422] FIR Reading rejected once report is submitted",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"parameter_id\": {{parameter_id}},\n    \"measured_value\": 10.0\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{fir_report_id}}/readings",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{fir_report_id}}", "readings"]
+            }
+          },
+          "description": "Runs right after Submit — {{fir_report_id}} is now submitted, so adding a reading 422s."
+        },
+        {
+          "name": "FIR Report - Approve",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{fir_report_id}}/approve",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{fir_report_id}}", "approve"]
+            }
+          }
+        },
+        {
+          "name": "FIR Report - Download PDF",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('PDF downloaded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/pdf');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{fir_report_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{fir_report_id}}", "pdf"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "IIR (Incoming Inspection Report)",
+      "item": [
+        {
+          "name": "IIR Reports - List (by GRN item)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/grn-items/{{grn_item_id}}/iir-reports",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "grn-items", "{{grn_item_id}}", "iir-reports"]
+            }
+          }
+        },
+        {
+          "name": "IIR Report - Create",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('iir_report_id', body.data.id);",
+                  "    pm.environment.set('iir_report_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"sampling_qty\": 5,\n    \"ok_qty\": 4,\n    \"rejected_qty\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/grn-items/{{grn_item_id}}/iir-reports",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "grn-items", "{{grn_item_id}}", "iir-reports"]
+            }
+          },
+          "description": "report_type is forced to 3 (INCOMING) server-side; job_card_id/process_id stay null, grn_id/grn_item_id/item_id are filled in from the GRN line automatically. Purely a documentation record — does not touch grn_items.accepted_qty/line_status or post stock; that still only happens via GRN's own PATCH grn-items/{id}/qc. Saves id into {{iir_report_id}}."
+        },
+        {
+          "name": "IIR Report - Create (header + readings, single call)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created with nested readings', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.data.readings.length).to.eql(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"sampling_qty\": 5,\n    \"readings\": [\n        { \"parameter_id\": {{parameter_id}}, \"measured_value\": 10.0 }\n    ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/grn-items/{{grn_item_id}}/iir-reports",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "grn-items", "{{grn_item_id}}", "iir-reports"]
+            }
+          },
+          "description": "Header and every reading are saved together, atomically, in one call. Does not overwrite {{iir_report_id}}; this is a standalone demo, check the response body directly for this call's own id. Cross-item validation between the parameter's item_id and the GRN line's item_id is not enforced server-side — any existing inspection_parameters row works for this demo."
+        },
+        {
+          "name": "IIR Report - Show",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{iir_report_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{iir_report_id}}"]
+            }
+          }
+        },
+        {
+          "name": "IIR Report - Fillable Parameters (list to show on the fill-in form)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{iir_report_id}}/fillable-parameters",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{iir_report_id}}", "fillable-parameters"]
+            }
+          },
+          "description": "Returns inspection_parameters where item_id matches this report's item AND control_method = 'IIR' (no process_id filter — IIR reports have none). Empty by default unless a parameter with control_method='IIR' exists for this item — create one via the Inspection_Parameter collection to see a result."
+        },
+        {
+          "name": "[422] IIR Submit rejects a report with no readings",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{iir_report_id}}/submit",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{iir_report_id}}", "submit"]
+            }
+          },
+          "description": "Runs right after Create, before any reading exists on {{iir_report_id}} — keep this position if re-ordering the folder."
+        },
+        {
+          "name": "IIR Readings - List (by report)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{iir_report_id}}/readings",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{iir_report_id}}", "readings"]
+            }
+          }
+        },
+        {
+          "name": "IIR Reading - Record (within tolerance, pass)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"parameter_id\": {{parameter_id}},\n    \"measured_value\": 10.0\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{iir_report_id}}/readings",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{iir_report_id}}", "readings"]
+            }
+          }
+        },
+        {
+          "name": "IIR Reading - Record (out of tolerance, fail)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"parameter_id\": {{parameter_id}},\n    \"measured_value\": 10.5\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{iir_report_id}}/readings",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{iir_report_id}}", "readings"]
+            }
+          }
+        },
+        {
+          "name": "[422] IIR Approve rejects a report still in draft",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{iir_report_id}}/approve",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{iir_report_id}}", "approve"]
+            }
+          },
+          "description": "Runs after readings are recorded but before Submit — {{iir_report_id}} is still draft here, so approving it directly 422s."
+        },
+        {
+          "name": "IIR Report - Submit",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{iir_report_id}}/submit",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{iir_report_id}}", "submit"]
+            }
+          }
+        },
+        {
+          "name": "[422] IIR Reading rejected once report is submitted",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"parameter_id\": {{parameter_id}},\n    \"measured_value\": 10.0\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{iir_report_id}}/readings",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{iir_report_id}}", "readings"]
+            }
+          },
+          "description": "Runs right after Submit — {{iir_report_id}} is now submitted, so adding a reading 422s."
+        },
+        {
+          "name": "IIR Report - Approve",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{iir_report_id}}/approve",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{iir_report_id}}", "approve"]
+            }
+          },
+          "description": "For Raw Material GRN lines, this is now a hard prerequisite for QC: PATCH grn-items/{grnItem}/qc (see the Grn collection) rejects with 422 on 'grn_item_id' unless an approved IIR (report_type: 3, status: 2) exists for that grn_item_id. Non-RM item types (FG/Consumable/etc.) have no such requirement — QC can be saved directly without any IIR."
+        },
+        {
+          "name": "IIR Report - Download PDF",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('PDF downloaded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/pdf');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{iir_report_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{iir_report_id}}", "pdf"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

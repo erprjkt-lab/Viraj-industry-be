@@ -1,0 +1,279 @@
+{
+  "info": {
+    "_postman_id": "c7a3b2f1-8d2b-4b6b-9d3f-process-master-0001",
+    "name": "Process Master API",
+    "description": "CRUD endpoints for the processes table (shop-floor operation vocabulary shared by item process routes). Run \"Auth - Login\" first — it saves {{token}} as a global variable, so this works even with \"No Environment\" selected. Every protected request sends an explicit Authorization header.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000", "type": "string" },
+    { "key": "process_id", "value": "1", "type": "string", "description": "ID of a process to fetch/update/delete" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Auth - Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login succeeded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.token) {",
+                  "    pm.globals.set('token', body.data.token);",
+                  "    pm.environment.set('token', body.data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"username\": \"admin\",\n    \"password\": \"password\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/login",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "login"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Process Master",
+      "item": [
+        {
+          "name": "Processes - List",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/processes?per_page=15",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "processes"],
+              "query": [{ "key": "per_page", "value": "15" }]
+            }
+          }
+        },
+        {
+          "name": "Processes - List (filter by status)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/processes?status=1",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "processes"],
+              "query": [{ "key": "status", "value": "1" }]
+            }
+          }
+        },
+        {
+          "name": "Processes - Show",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/processes/{{process_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "processes", "{{process_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Processes - Create",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('process_id', body.data.id);",
+                  "    pm.environment.set('process_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_name\": \"CNC Turning\",\n    \"process_code\": \"CNC-TURN\",\n    \"cycle_time\": 45,\n    \"status\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/processes",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "processes"]
+            }
+          }
+        },
+        {
+          "name": "Processes - Update",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Updated', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_name\": \"CNC Turning - Updated\",\n    \"cycle_time\": 50,\n    \"status\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/processes/{{process_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "processes", "{{process_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Processes - Delete",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Deleted', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/processes/{{process_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "processes", "{{process_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Process Master - Guard Rules (expected failures)",
+      "item": [
+        {
+          "name": "[422] Create rejects duplicate process_name",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_name\": \"CNC Turning\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/processes",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "processes"]
+            }
+          }
+        },
+        {
+          "name": "[422] Create rejects missing process_name",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_code\": \"NO-NAME\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/processes",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "processes"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

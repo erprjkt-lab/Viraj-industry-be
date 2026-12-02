@@ -1,0 +1,376 @@
+{
+  "info": {
+    "_postman_id": "a4d7e2c9-6f3b-4a8d-9e1c-planning-workload-0001",
+    "name": "Planning API",
+    "description": "production_plans + machine_plans (Production Module, Phase 8 — Planning half only; machine_workload is not implemented yet, pending a formula discussion). Run \"Auth - Login\" first — it saves {{token}} as a global variable, so this works even with \"No Environment\" selected. Every protected request sends an explicit Authorization header.\n\nproduction_plans: sales_order_line_id is a nullable placeholder column with no FK — no Sales Order module exists in this codebase yet. Content fields (plan_date/item_id/planned_qty) are only editable while status=DRAFT(0); status only moves forward draft(0)->planned(1)->in_progress(2)->completed(3) via the dedicated PATCH action, never backward or sideways.\n\nmachine_plans: machine_id must be an item_master row with item_type=4 (Machine) — validated in the service layer since the DB FK alone can't enforce a discriminated type. Status only moves forward queued(0)->running(1)->done(2). job_cards.plan_id now has a real FK to production_plans (the deferred alter from Phase 1 is wired up in this phase).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000", "type": "string" },
+    { "key": "item_id", "value": "7", "type": "string", "description": "Machined Bracket Assembly (FG)" },
+    { "key": "job_card_id", "value": "39", "type": "string", "description": "JC-0001, item 7" },
+    { "key": "process_id", "value": "48", "type": "string", "description": "Inspection" },
+    { "key": "production_plan_id", "value": "7", "type": "string", "description": "PP-0001, DRAFT, item 7, planned_qty 50" },
+    { "key": "machine_id", "value": "98", "type": "string", "description": "ERP Chain Precision Motor (item_type=4, Machine)" },
+    { "key": "machine_plan_id", "value": "5", "type": "string", "description": "QUEUED, job card 39, machine 98 at Inspection" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Auth - Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login succeeded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.token) {",
+                  "    pm.globals.set('token', body.data.token);",
+                  "    pm.environment.set('token', body.data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"username\": \"admin\",\n    \"password\": \"password\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/login",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "login"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Production Plan",
+      "item": [
+        {
+          "name": "Production Plans - List",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/production-plans?per_page=15",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "production-plans"],
+              "query": [{ "key": "per_page", "value": "15" }]
+            }
+          }
+        },
+        {
+          "name": "Production Plan - Show",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/production-plans/{{production_plan_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "production-plans", "{{production_plan_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Production Plan - Create",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('production_plan_id', body.data.id);",
+                  "    pm.environment.set('production_plan_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"plan_date\": \"{{$isoTimestamp}}\",\n    \"item_id\": {{item_id}},\n    \"planned_qty\": 50\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/production-plans",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "production-plans"]
+            }
+          }
+        },
+        {
+          "name": "Production Plan - Update (while draft)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"planned_qty\": 75\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/production-plans/{{production_plan_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "production-plans", "{{production_plan_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Production Plan - Advance Status (draft -> planned)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"status\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/production-plans/{{production_plan_id}}/status",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "production-plans", "{{production_plan_id}}", "status"]
+            }
+          }
+        },
+        {
+          "name": "Production Plan - Delete (while draft)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/production-plans/{{production_plan_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "production-plans", "{{production_plan_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Machine Plan",
+      "item": [
+        {
+          "name": "Machine Plans - List (by job card)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/machine-plans",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "machine-plans"]
+            }
+          }
+        },
+        {
+          "name": "Machine Plan - Create",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('machine_plan_id', body.data.id);",
+                  "    pm.environment.set('machine_plan_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"machine_id\": {{machine_id}},\n    \"process_id\": {{process_id}},\n    \"sequence_no\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/machine-plans",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "machine-plans"]
+            }
+          }
+        },
+        {
+          "name": "Machine Plan - Advance Status (queued -> running)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"status\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/machine-plans/{{machine_plan_id}}/status",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "machine-plans", "{{machine_plan_id}}", "status"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Guard Rules (expected failures)",
+      "item": [
+        {
+          "name": "[422] Production Plan status cannot move backward/sideways",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"status\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/production-plans/{{production_plan_id}}/status",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "production-plans", "{{production_plan_id}}", "status"]
+            }
+          },
+          "description": "Run \"Advance Status\" first (draft->planned), then run this same request again — repeating/reversing a status transition 422s."
+        },
+        {
+          "name": "[422] Production Plan cannot be edited once out of draft",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"planned_qty\": 999\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/production-plans/{{production_plan_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "production-plans", "{{production_plan_id}}"]
+            }
+          },
+          "description": "Run against a plan that's already left DRAFT status."
+        },
+        {
+          "name": "[422] Machine Plan rejects a non-machine item",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"machine_id\": {{item_id}},\n    \"process_id\": {{process_id}},\n    \"sequence_no\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/machine-plans",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "machine-plans"]
+            }
+          },
+          "description": "Uses {{item_id}} (a Finished Good, not a Machine) as machine_id."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,357 @@
+{
+  "info": {
+    "_postman_id": "d3f6a2b8-5c1e-4a9d-8b7f-attendance-0001",
+    "name": "Attendance API",
+    "description": "Employee Attendance module (HR/User). Run \"Auth - Login\" first — it saves {{token}} as a global variable, so this works even with \"No Environment\" selected. Every protected request sends an explicit Authorization header.\n\nStatus values: 1 = Present, 2 = Absent, 3 = Half Day, 4 = Leave. Each record is keyed uniquely by (employee_id, attendance_date) — creating/bulk-creating against a date that already has a record for that employee UPDATES it in place instead of erroring, so re-submitting a day just corrects it.\n\nThis is the simple/first version: HR marks attendance directly (no self check-in/check-out), and there's no holiday or weekly-off auto-fill yet — unmarked days just show blank in the monthly report. Both deferred to a later version.\n\n\"Setup\" captures a real employee_id from GET /employees so the rest of the collection has something to work against — run it first if {{employee_id}} is empty.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000", "type": "string" },
+    { "key": "employee_id", "value": "", "type": "string", "description": "Set by Setup > Employees - Get first id" },
+    { "key": "employee_id_2", "value": "", "type": "string", "description": "Set by Setup > Employees - Get second id (for Bulk Entry)" },
+    { "key": "attendance_id", "value": "", "type": "string", "description": "Set by Attendance - Create" },
+    { "key": "attendance_date", "value": "2026-10-22", "type": "string" },
+    { "key": "department_id", "value": "", "type": "string", "description": "Optional — for filtering list/monthly-report by department" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Auth - Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login succeeded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.token) {",
+                  "    pm.globals.set('token', body.data.token);",
+                  "    pm.environment.set('token', body.data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"username\": \"admin\",\n    \"password\": \"password\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/login",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "login"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Setup",
+      "item": [
+        {
+          "name": "Employees - Get first id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "const rows = (body && body.data && body.data.data) ? body.data.data : (body.data || []);",
+                  "if (rows[0] && rows[0].id) {",
+                  "    pm.collectionVariables.set('employee_id', rows[0].id);",
+                  "}",
+                  "if (rows[1] && rows[1].id) {",
+                  "    pm.collectionVariables.set('employee_id_2', rows[1].id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/employees?per_page=5",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "employees"],
+              "query": [{ "key": "per_page", "value": "5" }]
+            }
+          },
+          "description": "Captures employee_id and employee_id_2 for the rest of this collection."
+        }
+      ]
+    },
+    {
+      "name": "Attendance",
+      "item": [
+        {
+          "name": "Attendance - List",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/attendance?employee_id={{employee_id}}&from_date=2026-10-01&to_date=2026-10-31",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "attendance"],
+              "query": [
+                { "key": "employee_id", "value": "{{employee_id}}" },
+                { "key": "from_date", "value": "2026-10-01" },
+                { "key": "to_date", "value": "2026-10-31" },
+                { "key": "department_id", "value": "{{department_id}}", "disabled": true }
+              ]
+            }
+          },
+          "description": "Filters: employee_id, department_id, from_date, to_date (all optional)."
+        },
+        {
+          "name": "Attendance - Create (single)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.collectionVariables.set('attendance_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"employee_id\": {{employee_id}},\n    \"attendance_date\": \"{{attendance_date}}\",\n    \"status\": 1,\n    \"remarks\": \"\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/attendance",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "attendance"]
+            }
+          },
+          "description": "status: 1=Present, 2=Absent, 3=Half Day, 4=Leave. Re-running this with the same employee_id/attendance_date UPDATES the existing record instead of creating a duplicate."
+        },
+        {
+          "name": "Attendance - Show",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/attendance/{{attendance_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "attendance", "{{attendance_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Attendance - Update",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Updated', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"status\": 3,\n    \"remarks\": \"Left early — half day\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/attendance/{{attendance_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "attendance", "{{attendance_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Attendance - Bulk Create (sheet-style, multiple employees/one date)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"attendance_date\": \"{{attendance_date}}\",\n    \"entries\": [\n        { \"employee_id\": {{employee_id}}, \"status\": 1 },\n        { \"employee_id\": {{employee_id_2}}, \"status\": 2, \"remarks\": \"Sick\" }\n    ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/attendance/bulk",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "attendance", "bulk"]
+            }
+          },
+          "description": "One date, many employees, each with their own status — this is the 'mark today' screen. Same upsert behavior as single Create: safe to re-run."
+        },
+        {
+          "name": "Attendance - Monthly Report",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/attendance/monthly-report?month=10&year=2026&employee_id={{employee_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "attendance", "monthly-report"],
+              "query": [
+                { "key": "month", "value": "10" },
+                { "key": "year", "value": "2026" },
+                { "key": "employee_id", "value": "{{employee_id}}" },
+                { "key": "department_id", "value": "{{department_id}}", "disabled": true }
+              ]
+            }
+          },
+          "description": "Per employee: a day-by-day status-code grid (\"P\"/\"A\"/\"HD\"/\"L\", blank if unmarked) plus a summary count for the month. Drop employee_id to get every active employee (optionally scoped by department_id)."
+        },
+        {
+          "name": "Attendance - Delete",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/attendance/{{attendance_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "attendance", "{{attendance_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Guard Rules (expected failures)",
+      "item": [
+        {
+          "name": "[422] Create rejects an unknown employee_id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"employee_id\": 999999,\n    \"attendance_date\": \"{{attendance_date}}\",\n    \"status\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/attendance",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "attendance"]
+            }
+          }
+        },
+        {
+          "name": "[422] Create rejects an invalid status code",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"employee_id\": {{employee_id}},\n    \"attendance_date\": \"{{attendance_date}}\",\n    \"status\": 9\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/attendance",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "attendance"]
+            }
+          },
+          "description": "status must be one of 1 (Present), 2 (Absent), 3 (Half Day), 4 (Leave)."
+        }
+      ]
+    }
+  ]
+}

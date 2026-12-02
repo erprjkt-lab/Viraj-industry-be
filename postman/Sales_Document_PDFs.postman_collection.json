@@ -1,0 +1,178 @@
+{
+  "info": {
+    "_postman_id": "a1b2c3d4-5e6f-4789-9abc-salespdf00001",
+    "name": "Sales Module API (Document PDFs)",
+    "description": "Just the four print/PDF download endpoints for the Sales & CRM module — Sales Quotation, Sales Order, Delivery Challan, Sales Invoice. Run \"Auth - Login\" first, then any of the four \"Download PDF\" requests.\n\nEach request sets `Accept: application/pdf` and returns a binary PDF (dompdf-rendered) as the response body — use Postman's \"Save Response\" / \"Send and Download\" to write it to disk. The collection variables below are pre-filled with a real, already-seeded document of each type so you can run it immediately; override them with any other document's id to print that one instead.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000", "type": "string" },
+    { "key": "sales_quotation_id", "value": "194", "type": "string", "description": "CQ-0005" },
+    { "key": "sales_order_id", "value": "149", "type": "string", "description": "SO-0005" },
+    { "key": "delivery_challan_id", "value": "75", "type": "string", "description": "DC-0001" },
+    { "key": "sales_invoice_id", "value": "47", "type": "string", "description": "SI-0001" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Auth - Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login succeeded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.token) {",
+                  "    pm.globals.set('token', body.data.token);",
+                  "    pm.environment.set('token', body.data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n    \"username\": \"admin\",\n    \"password\": \"password\"\n}" },
+            "url": {
+              "raw": "{{base_url}}/api/v1/login",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "login"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Document PDFs",
+      "item": [
+        {
+          "name": "Sales Quotation - Download PDF",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('PDF downloaded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/pdf');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/sales-quotations/{{sales_quotation_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "sales-quotations", "{{sales_quotation_id}}", "pdf"]
+            }
+          }
+        },
+        {
+          "name": "Sales Order - Download PDF",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('PDF downloaded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/pdf');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/sales-orders/{{sales_order_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "sales-orders", "{{sales_order_id}}", "pdf"]
+            }
+          }
+        },
+        {
+          "name": "Delivery Challan - Download PDF",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('PDF downloaded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/pdf');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/delivery-challans/{{delivery_challan_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "delivery-challans", "{{delivery_challan_id}}", "pdf"]
+            }
+          }
+        },
+        {
+          "name": "Sales Invoice - Download PDF",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('PDF downloaded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/pdf');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/sales-invoices/{{sales_invoice_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "sales-invoices", "{{sales_invoice_id}}", "pdf"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+{
+    "info": {
+        "_postman_id": "a1b2c3d4-dashboard-0001",
+        "name": "Dashboard API",
+        "description": "Single dashboard endpoint - returns only the widgets the logged-in employee has permission for, and within each widget only that employee's own data (except super-admins, who see everything).\n\nWidget -> permission required:\n- low_stock -> read stock (not scoped to an owner, stock has no created_by)\n- pending_qc -> read grn (scoped to GRNs this employee created)\n- job_card_stages -> read job-cards (scoped to this employee's job cards)\n- overdue_jobs -> read job-cards (scoped to this employee's job cards)\n- pending_deliveries -> read sales-orders (scoped to this employee's sales orders)\n\nRun Login first - token auto-saves. Then call Dashboard with different logged-in users to see the widget set and data change.",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    },
+    "variable": [
+        {
+            "key": "base_url",
+            "value": "http://127.0.0.1:8000",
+            "type": "string"
+        }
+    ],
+    "item": [
+        {
+            "name": "Login",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "const body = pm.response.json();",
+                            "if (body && body.data && body.data.token) { pm.globals.set('token', body.data.token); }"
+                        ]
+                    }
+                }
+            ],
+            "request": {
+                "auth": { "type": "noauth" },
+                "method": "POST",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Content-Type", "value": "application/json" }
+                ],
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n    \"username\": \"admin\",\n    \"password\": \"password\"\n}"
+                },
+                "url": {
+                    "raw": "{{base_url}}/api/v1/login",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "login"]
+                },
+                "description": "Login as whichever employee you want to test the dashboard as. Token auto-saves."
+            }
+        },
+        {
+            "name": "Dashboard (widgets for logged-in employee)",
+            "request": {
+                "method": "GET",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/api/v1/dashboard",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "dashboard"]
+                },
+                "description": "Returns data.widgets as a keyed object - only keys the logged-in employee has permission for are present:\n\n{\n  \"widgets\": {\n    \"low_stock\": [ { item_id, item_name, location_id, qty, reorder_level }, ... ],\n    \"pending_qc\": [ { id, grn_no, supplier, grn_date, days_pending }, ... ],\n    \"job_card_stages\": [ { status, label, count }, ... ],\n    \"overdue_jobs\": [ { id, job_card_number, target_date, days_overdue }, ... ],\n    \"pending_deliveries\": [ { id, order_number, party, order_date, pending_qty }, ... ]\n  }\n}\n\nRequires the 'read dashboard' permission to call this endpoint at all. Each widget additionally requires its own module permission (read stock / read grn / read job-cards / read sales-orders) to appear. Log in as a non-super-admin employee to see the 403 if they lack 'read dashboard', or a narrower widget set if they only hold some module permissions."
+            }
+        }
+    ]
+}

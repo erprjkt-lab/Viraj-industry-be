@@ -1,0 +1,258 @@
+{
+  "info": {
+    "_postman_id": "d3f7a9c2-4e6b-4f1a-9c8d-prod-reversals-0001",
+    "name": "Production Reversals (Delete/Undo) API",
+    "description": "Just the 12 destroy/reverse endpoints added across the Production module so movements, acceptances, process logs, challan requests/dispatch, material issues/returns, cutting jobs/logs, and qty revisions can all be undone. Each one soft-deletes the record, reverses any stock movement via StockService, and rolls back whatever counter it bumped on create — guarded by a check that nothing further downstream already consumed the quantity, and blocked once the job card is completed/closed.\n\nThis collection does NOT recreate the underlying entities — that's already covered by the existing collections: Process Log & Materials (material issues/returns, qty revisions, process logs), Movements & Acceptances (movements, acceptances), Job Card Challan (challan requests, challans), Cutting (cutting jobs/logs). Run the relevant one of those first to create something, then come back here to delete/reverse it.\n\nRun \"Auth - Login\" first. Variables below reuse the exact same global-variable names those other collections already write on create (job_card_id, movement_id, cutting_job_id, challan_request_id, challan_id, challan_item_id) — if you ran them in the same Postman session, those IDs are already populated and the delete requests here just work. The ones with no equivalent capture in the source collection (material_issue_id, material_return_id, qty_revision_id, process_log_id, acceptance_id, cutting_log_id) need to be pasted in manually from that create response's data.id (material issue is data[0].id — its response is a per-batch array).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000", "type": "string" },
+    { "key": "material_issue_id", "value": "", "type": "string", "description": "Paste from Process Log & Materials > Material Issue - Issue Component response, data[0].id" },
+    { "key": "material_return_id", "value": "", "type": "string", "description": "Paste from Process Log & Materials > Material Return - Return Component response, data.id" },
+    { "key": "qty_revision_id", "value": "", "type": "string", "description": "Paste from Process Log & Materials > Qty Revision - Revise Ordered Qty response, data.id" },
+    { "key": "process_log_id", "value": "", "type": "string", "description": "Paste from Process Log & Materials > Process Log - Create response, data.id" },
+    { "key": "movement_id", "value": "", "type": "string", "description": "Set automatically if you ran Movements & Acceptances > Movement - Create first" },
+    { "key": "acceptance_id", "value": "", "type": "string", "description": "Paste from Movements & Acceptances > Movement - Accept response, data.id" },
+    { "key": "challan_request_id", "value": "", "type": "string", "description": "Set automatically if you ran Job Card Challan > Challan Request - Create first" },
+    { "key": "challan_id", "value": "", "type": "string", "description": "Set automatically if you ran Job Card Challan > Challan - Create first" },
+    { "key": "cutting_job_id", "value": "", "type": "string", "description": "Set automatically if you ran Cutting > Cutting Job - Create first" },
+    { "key": "cutting_log_id", "value": "", "type": "string", "description": "Paste from Cutting > Cutting Log - Record Progress response, data.id" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Auth - Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login succeeded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.token) {",
+                  "    pm.globals.set('token', body.data.token);",
+                  "    pm.environment.set('token', body.data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"username\": \"admin\",\n    \"password\": \"password\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/login",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "login"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Material Issue - DELETE (undo)",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/material-issues/{{material_issue_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "material-issues", "{{material_issue_id}}"]
+        }
+      },
+      "description": "Reverses the stock-out via StockService and decrements the bom-requirement's issued_qty. Blocked if anything has been returned against it, or if any process log already exists on the job card."
+    },
+    {
+      "name": "Material Return - DELETE (undo)",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/material-returns/{{material_return_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "material-returns", "{{material_return_id}}"]
+        }
+      },
+      "description": "Reverses the stock-in and decrements the bom-requirement's returned_qty. Blocked if the returned batch's stock balance has already been partly consumed elsewhere."
+    },
+    {
+      "name": "Qty Revision - DELETE (undo)",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/qty-revisions/{{qty_revision_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "qty-revisions", "{{qty_revision_id}}"]
+        }
+      },
+      "description": "Restores job_cards.ordered_qty to old_qty. Only the most recent revision can be undone, and only if no process step has already logged more than old_qty."
+    },
+    {
+      "name": "Process Log - DELETE (undo)",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/process-logs/{{process_log_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "process-logs", "{{process_log_id}}"]
+        }
+      },
+      "description": "Reverses a production-receipt stock post if this log was at the route's last step, un-consumes any challan-request quantity it consumed, deletes any rejection it raised. Blocked if qty has already been moved out of this process to the next step, or (for outsourced logs) if the source challan is already closed."
+    },
+    {
+      "name": "Movement - DELETE (undo)",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/movements/{{movement_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "movements", "{{movement_id}}"]
+        }
+      },
+      "description": "Pure logistics record, no stock effect to reverse. Blocked if any qty has already been accepted between this from/to pair."
+    },
+    {
+      "name": "Acceptance - DELETE (undo)",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/acceptances/{{acceptance_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "acceptances", "{{acceptance_id}}"]
+        }
+      },
+      "description": "Blocked if any qty has already been logged at the destination process, or if a challan request has already been raised at that process."
+    },
+    {
+      "name": "Challan Request - DELETE (undo)",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/challan-requests/{{challan_request_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "challan-requests", "{{challan_request_id}}"]
+        }
+      },
+      "description": "Blocked if any qty has already been dispatched or consumed against this request."
+    },
+    {
+      "name": "Challan - DELETE (undo)",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/challans/{{challan_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "challans", "{{challan_id}}"]
+        }
+      },
+      "description": "Hands the dispatched_qty back to the challan request (marks it pending again) and deletes the challan + its line items. Only allowed while the challan is OPEN (nothing received back yet)."
+    },
+    {
+      "name": "Challan - Unreceived (undo Mark Received)",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/challans/{{challan_id}}/unreceived",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "challans", "{{challan_id}}", "unreceived"]
+        }
+      },
+      "description": "Reverts status back to OPEN. Only allowed while status is RECEIVED."
+    },
+    {
+      "name": "Cutting Job - DELETE (undo)",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/cutting-jobs/{{cutting_job_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "cutting-jobs", "{{cutting_job_id}}"]
+        }
+      },
+      "description": "Reverses the raw-material stock issue. Only allowed while the job is still PENDING with zero cut_qty logged against it."
+    },
+    {
+      "name": "Cutting Job - Uncomplete (undo Complete)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/cutting-jobs/{{cutting_job_id}}/uncomplete",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "cutting-jobs", "{{cutting_job_id}}", "uncomplete"]
+        }
+      },
+      "description": "Reverses the offcut+unused-material stock return, resets end_piece_qty/returned_qty to 0, drops status back to IN_PROGRESS (or PENDING if cut_qty is 0). Only allowed while COMPLETED, and only if the returned stock hasn't already been consumed elsewhere."
+    },
+    {
+      "name": "Cutting Log - DELETE (undo)",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/cutting-logs/{{cutting_log_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "cutting-logs", "{{cutting_log_id}}"]
+        }
+      },
+      "description": "Decrements the cutting job's cut_qty; if that brings it back to 0, the job reverts from IN_PROGRESS to PENDING. Blocked once the cutting job itself is COMPLETED."
+    }
+  ]
+}

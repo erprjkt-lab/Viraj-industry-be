@@ -1,0 +1,393 @@
+{
+  "info": {
+    "_postman_id": "c4e8a1d3-7f2b-4a6c-b9d5-movements-challans-0001",
+    "name": "Movements & Acceptances API",
+    "description": "job_card_movements, job_card_acceptances (Production Module, Phase 5). Run \"Auth - Login\" first — it saves {{token}} as a global variable, so this works even with \"No Environment\" selected. Every protected request sends an explicit Authorization header.\n\nMoving qty out of the job card's LAST route step works through this SAME endpoint — just send to_process_id: null instead of a real process id. That branch DOES touch stock (unlike every other from/to pair, which stays pure logistics/paperwork with no StockService calls): it stock-in's the job card's item at output_location_id (batch_no = job_card_number when the item is batch-tracked, else the usual GENERAL default), creates a production_receipts row for reporting, and records the job_card_movements row with to_process_id null and stock_movement_id set so it can be reversed later via DELETE movements/{id} same as any other movement. to_process_id is required for every from_process_id that is NOT the job card's last route step — sending null there 422s.\n\nRecording a regular (non-null to_process_id) movement updates the job card's current_process_id (same convention as process logs). Acceptance is pooled per job-card/from-process/to-process triple rather than 1:1 with a single movement: accepted_qty + short_qty just needs to fit within the outstanding moved-minus-accepted balance across every movement on that pair. There is no acceptance step for a move-to-store movement (no 'process' to accept into).\n\nChallans (job_card_challans/job_card_challan_requests) were reworked into a request -> dispatch -> receipt flow and moved out of this collection — see \"Job Card Challan API (Request -> Dispatch -> Receipt)\".\n\nSeeded demo data: job_card_id 39 (JC-0001, item 7) has processes 45 (Cutting)/46 (Machining)/48 (Inspection) on its route — use those as from_process_id/to_process_id. Note movement creation now requires ok_qty already logged (via a process log) at from_process_id that hasn't been fully moved out yet — if from_process_id has no process-log qty logged against it, creating a movement from it 422s with 'Moved quantity exceeds the available balance at this process (0)'. Log a process step at from_process_id first (see the Process Log & Materials collection) if you're starting from a fresh job card. 48 (Inspection) is job card 39's last route step — use it as from_process_id with to_process_id: null to try the Receive to Store request below.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000", "type": "string" },
+    { "key": "job_card_id", "value": "39", "type": "string", "description": "JC-0001, item 7" },
+    { "key": "from_process_id", "value": "46", "type": "string", "description": "Machining" },
+    { "key": "to_process_id", "value": "48", "type": "string", "description": "Inspection" },
+    { "key": "movement_id", "value": "7", "type": "string", "description": "Set by Movement - Create; a movement on job card 39 (46->48) — used for the regular-balance guard demos" },
+    { "key": "rework_movement_id", "value": "", "type": "string", "description": "Set by Movement - Create (Rework)" },
+    { "key": "last_step_process_id", "value": "48", "type": "string", "description": "job card 39's LAST route step (Inspection) — the only from_process_id allowed to use to_process_id: null" },
+    { "key": "store_movement_id", "value": "", "type": "string", "description": "Set by Movement - Receive to Store; used to test its reversal" },
+    { "key": "scenario_job_card_id", "value": "2418", "type": "string", "description": "JC-0009 — real 10-process/4-rework-transaction demo data, built to exercise Process Summary" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Auth - Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login succeeded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.token) {",
+                  "    pm.globals.set('token', body.data.token);",
+                  "    pm.environment.set('token', body.data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"username\": \"admin\",\n    \"password\": \"password\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/login",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "login"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Movement",
+      "item": [
+        {
+          "name": "Movements - List (by job card)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/movements",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "movements"]
+            }
+          }
+        },
+        {
+          "name": "Movement - Create",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('movement_id', body.data.id);",
+                  "    pm.environment.set('movement_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"from_process_id\": {{from_process_id}},\n    \"to_process_id\": {{to_process_id}},\n    \"moved_qty\": 9,\n    \"is_rework\": false\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/movements",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "movements"]
+            }
+          },
+          "description": "is_rework (boolean, optional, default false): set true when moving qty that belongs to the job card's Rework bucket (the row shown under process-summary's \"rework\" block). Regular and rework qty moved between the same from/to process pair are tracked as separate balances — this flag is what keeps them from pooling together."
+        },
+        {
+          "name": "Movement - Create (Rework)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Tagged as rework', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.data.is_rework).to.eql(true);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('rework_movement_id', body.data.id);",
+                  "    pm.environment.set('rework_movement_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"from_process_id\": {{from_process_id}},\n    \"to_process_id\": {{to_process_id}},\n    \"moved_qty\": 2,\n    \"is_rework\": true\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/movements",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "movements"]
+            }
+          },
+          "description": "Same endpoint as Movement - Create, with is_rework: true — exercises the rework balance bucket at this from/to process pair instead of the regular one. Requires rework ok_qty to actually be available at from_process_id (e.g. via a process log citing inbound_rework_review_id) or this 422s with 'Moved quantity exceeds the available rework balance at this process (0)'."
+        },
+        {
+          "name": "Movement - Delete (reverse)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Deleted/reversed', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/movements/{{movement_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "movements", "{{movement_id}}"]
+            }
+          },
+          "description": "For a regular (non-null to_process_id) movement: blocked if any qty on this exact from/to pair has already been accepted (delete the acceptance(s) first). For a move-to-store movement (to_process_id was null): instead reverses the stock-in and deletes the production_receipts row — blocked if that received stock has already moved on elsewhere."
+        },
+        {
+          "name": "Movement - Receive to Store (last route step)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('to_process_id is null', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.data.to_process_id).to.eql(null);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.collectionVariables.set('store_movement_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"from_process_id\": {{last_step_process_id}},\n    \"to_process_id\": null,\n    \"moved_qty\": 5\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/movements",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "movements"]
+            }
+          },
+          "description": "Identical request shape to Movement - Create — the only difference is to_process_id: null and from_process_id must be the job card's LAST route step ({{last_step_process_id}}). This is what the frontend's 'Move'/'Receive to Store' button should call once to_move/pending > 0 at the last step: stock-in happens server-side (batch_no = job_card_number if the FG item is batch-tracked), a production_receipts row is created for reporting, and to_move at that step drops by moved_qty on the next Process Summary call. Reverse with Movement - Delete (reverse), using {{store_movement_id}}."
+        },
+        {
+          "name": "Process Summary (Regular vs Rework, per process)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{scenario_job_card_id}}/process-summary",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{scenario_job_card_id}}", "process-summary"]
+            }
+          },
+          "description": "Returns { regular: [...], rework: [...] } — one row per route process in each, with unaccepted/in/ok/rejected/pending/to_move, bucketed strictly by whether the underlying movement/log is tied to a rejection_review_id. A rework return into an earlier process (e.g. a reject sent back from Milling to Cutting) only ever shows up under Cutting's 'rework' row, never bleeding into Cutting's 'regular' row even though both target the same process_id.\n\nDefaults to scenario_job_card_id 2418 (JC-0009) — a real job card seeded with 10 processes, 9 process logs, 6 rejections and 4 approved rework reviews sent from 4 different origin processes, specifically built to exercise this endpoint. Swap {{scenario_job_card_id}} for {{job_card_id}} to check any other job card instead."
+        },
+        {
+          "name": "Movement - Accept",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"accepted_qty\": 8,\n    \"short_qty\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/movements/{{movement_id}}/accept",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "movements", "{{movement_id}}", "accept"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Guard Rules (expected failures)",
+      "item": [
+        {
+          "name": "[422] Accept rejects qty exceeding the outstanding pooled moved balance",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"accepted_qty\": 999999,\n    \"short_qty\": 0\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/movements/{{movement_id}}/accept",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "movements", "{{movement_id}}", "accept"]
+            }
+          },
+          "description": "Acceptance is bucketed per job-card/from-process/to-process/is_rework (accepted_qty + short_qty must fit within total moved minus total already accepted across every movement in the SAME bucket — regular and rework never share a balance) — 999999 always exceeds it."
+        },
+        {
+          "name": "[422] Accept rejects further accept once the pooled balance is exhausted",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"accepted_qty\": 1,\n    \"short_qty\": 0\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/movements/{{movement_id}}/accept",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "movements", "{{movement_id}}", "accept"]
+            }
+          },
+          "description": "Run \"Movement - Accept\" first so this from/to pair's regular (is_rework=false) moved-minus-accepted balance hits 0, then run this — even accepted_qty 1 422s."
+        },
+        {
+          "name": "[422] Movement rejects to_process_id: null on a non-last route step",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"from_process_id\": {{from_process_id}},\n    \"to_process_id\": null,\n    \"moved_qty\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/movements",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "movements"]
+            }
+          },
+          "description": "to_process_id: null (\"receive into store\") is only valid when from_process_id is the job card's LAST route step. {{from_process_id}} (46, Machining) is not the last step on job card 39 — this 422s with 'to_process_id is required unless moving out of the last route step.'"
+        }
+      ]
+    }
+  ]
+}

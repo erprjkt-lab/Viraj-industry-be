@@ -1,0 +1,784 @@
+{
+  "info": {
+    "_postman_id": "b6e2f4a7-1c9d-4e3b-8a5f-jobcard-challan-0001",
+    "name": "Job Card Challan API (Request -> Dispatch -> Receipt)",
+    "description": "job_card_challan_requests, job_card_challans, job_card_challan_items (Production Module, outsourced-challan rework). Run \"Auth - Login\" first — it saves {{token}} as a global variable, so this works even with \"No Environment\" selected. Every protected request sends an explicit Authorization header.\n\nFlow: a job card raises a **challan request** asking for qty at a job-card/process to be sent out (POST job-cards/{jobCard}/challan-requests). The store/purchase person bundles one or more pending requests — possibly from several job cards/processes — into a single **challan** with one number/date/vendor (POST /challans, body carries an `items[]` array of `{challan_request_id, dispatched_qty, rate}`). Receiving the work back from the vendor is just a normal process log with `performed_by_type=2` (OUTSOURCED) referencing the dispatched item via `inbound_challan_item_id` — that increments the item's received_qty and auto-advances the challan header to RECEIVED once every line is fully back in (no manual action needed for the common case). Outsourced logs do NOT take operator_id/shift_id (those are shop-floor concepts that don't apply to work done at a vendor's premises — operator_id/shift_id are `nullable` on process_logs and only required when performed_by_type=1/IN_HOUSE). The process-log response echoes back `inbound_challan_number` (e.g. \"JCC-0006\") alongside `inbound_challan_item_id` so the receiving clerk can see which challan the qty was received against without a second lookup. `received_doc_no` (nullable, max 50 chars) is a free-text field on the SAME request — it's the vendor's own delivery/DC number that arrives with the goods, distinct from our own JCC-xxxx challan_number, purely for record-keeping. `challans/{id}/received` and `challans/{id}/close` (received -> closed) remain as manual overrides for when a vendor confirms receipt before/without a matching process log. No stock effect happens anywhere in this slice.\n\nSelf-contained: \"Setup\" creates a fresh job card off the seeded item 7 (route Cutting(45)->Machining(46)->Inspection(48)) and issues material against it, so the whole collection can be run top-to-bottom repeatedly (Postman Collection Runner) without depending on another collection's state. Seeded fixtures used: item_id 7, store/output location 1, component 14 (MS Round Bar, 470 units in stock), party 3 (VendorWorks, role=vendor).\n\nKey guard: logging quantity (in-house or outsourced) against a job card's FIRST route step is blocked with a 422 until at least one material_issues row exists for that job card — that's why Setup issues material before the Challan Receipt folder logs against process 45 (Cutting), the route's first step.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000", "type": "string" },
+    { "key": "item_id", "value": "7", "type": "string", "description": "Machined Bracket Assembly (FG) — route Cutting(45)->Machining(46)->Inspection(48)" },
+    { "key": "output_location_id", "value": "1", "type": "string", "description": "WH-01 Main Warehouse" },
+    { "key": "store_location_id", "value": "1", "type": "string", "description": "WH-01 Main Warehouse" },
+    { "key": "component_item_id", "value": "14", "type": "string", "description": "MS Round Bar — BOM component for item 7 (470 units in stock at location 1)" },
+    { "key": "destination_party_id", "value": "3", "type": "string", "description": "VendorWorks — party_master row with role=vendor" },
+    { "key": "request_process_id", "value": "45", "type": "string", "description": "Cutting — first route step for item 7" },
+    { "key": "job_card_id", "value": "", "type": "string", "description": "Set by Setup > Job Card - Create" },
+    { "key": "challan_request_id", "value": "", "type": "string", "description": "Set by Challan Request > Challan Request - Create" },
+    { "key": "rework_challan_request_id", "value": "", "type": "string", "description": "Set by Challan Request > Challan Request - Create (rework)" },
+    { "key": "challan_id", "value": "", "type": "string", "description": "Set by Challan Dispatch > Challan - Create" },
+    { "key": "challan_item_id", "value": "", "type": "string", "description": "Set by Challan Dispatch > Challan - Create (first line item)" },
+    { "key": "guard_challan_request_id", "value": "", "type": "string", "description": "Set by Guard Rules fixture request" },
+    { "key": "guard_challan_id", "value": "", "type": "string", "description": "Set by Guard Rules fixture dispatch" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Auth - Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login succeeded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.token) {",
+                  "    pm.globals.set('token', body.data.token);",
+                  "    pm.environment.set('token', body.data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"username\": \"admin\",\n    \"password\": \"password\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/login",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "login"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Setup",
+      "item": [
+        {
+          "name": "Job Card - Create (fresh, for this demo)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('job_card_id', body.data.id);",
+                  "    pm.environment.set('job_card_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"job_card_date\": \"{{$isoTimestamp}}\",\n    \"target_date\": \"{{$isoTimestamp}}\",\n    \"item_id\": {{item_id}},\n    \"ordered_qty\": 10,\n    \"output_location_id\": {{output_location_id}}\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards"]
+            }
+          }
+        },
+        {
+          "name": "Material Issue - Issue Component (unblocks first-step logging gate)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"component_item_id\": {{component_item_id}},\n    \"store_location_id\": {{store_location_id}},\n    \"batches\": [\n        { \"issued_qty\": 10 }\n    ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/material-issues",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "material-issues"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Challan Request",
+      "item": [
+        {
+          "name": "Challan Requests - List (by job card)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/challan-requests",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "challan-requests"]
+            }
+          }
+        },
+        {
+          "name": "Challan Request - Create",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('challan_request_id', body.data.id);",
+                  "    pm.environment.set('challan_request_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_id\": {{request_process_id}},\n    \"requested_qty\": 6,\n    \"is_rework\": false\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/challan-requests",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "challan-requests"]
+            }
+          },
+          "description": "is_rework (boolean, optional, default false): set true when outsourcing qty that belongs to the job card's Rework bucket at this process — propagates onto the dispatched challan item automatically when the challan is created from this request."
+        },
+        {
+          "name": "Challan Request - Create (rework)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Tagged as rework', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.data.is_rework).to.eql(true);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('rework_challan_request_id', body.data.id);",
+                  "    pm.environment.set('rework_challan_request_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_id\": {{request_process_id}},\n    \"requested_qty\": 2,\n    \"is_rework\": true\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/challan-requests",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "challan-requests"]
+            }
+          },
+          "description": "Same endpoint, is_rework: true — requires rework ok/rejected/bypassed qty to actually be logged at this process (e.g. via Process Log - Create (rework) in the Process Log & Materials collection) or this 422s against the rework balance, not the regular one."
+        },
+        {
+          "name": "Challan Requests - Pending (across all job cards)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/challan-requests/pending",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "challan-requests", "pending"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Challan Dispatch",
+      "item": [
+        {
+          "name": "Challans - List (by job card)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/challans",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "challans"]
+            }
+          }
+        },
+        {
+          "name": "Challans - List (all, paginated)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/challans?status=&destination_party_id=&from_date=&to_date=&per_page=15",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "challans"],
+              "query": [
+                { "key": "status", "value": "", "description": "0=Open, 1=Received, 2=Closed" },
+                { "key": "destination_party_id", "value": "" },
+                { "key": "from_date", "value": "" },
+                { "key": "to_date", "value": "" },
+                { "key": "per_page", "value": "15" }
+              ]
+            }
+          },
+          "description": "Global, not job-card-scoped — returns challans across all job cards, each with its full items array (jobCard/process/challanRequest already loaded), paginated like other list endpoints."
+        },
+        {
+          "name": "Challan - Create (bundle pending requests, dispatch to vendor)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('challan_id', body.data.id);",
+                  "    pm.environment.set('challan_id', body.data.id);",
+                  "}",
+                  "if (body && body.data && body.data.items && body.data.items[0]) {",
+                  "    pm.globals.set('challan_item_id', body.data.items[0].id);",
+                  "    pm.environment.set('challan_item_id', body.data.items[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"destination_party_id\": {{destination_party_id}},\n    \"items\": [\n        { \"challan_request_id\": {{challan_request_id}}, \"dispatched_qty\": 6, \"rate\": 12.5 }\n    ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/challans",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "challans"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Challan Receipt",
+      "item": [
+        {
+          "name": "Process Log - Create (outsourced receipt, auto-advances challan)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Response echoes the challan number it was received against', function () {",
+                  "    pm.expect(pm.response.json().data.inbound_challan_number).to.be.a('string').and.not.empty;",
+                  "});",
+                  "pm.test('Response echoes the vendor doc no entered at receive time', function () {",
+                  "    pm.expect(pm.response.json().data.received_doc_no).to.eql('VENDOR-DC-4521');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_id\": {{request_process_id}},\n    \"performed_by_type\": 2,\n    \"processor_party_id\": {{destination_party_id}},\n    \"inbound_challan_item_id\": {{challan_item_id}},\n    \"ok_qty\": 6,\n    \"received_doc_no\": \"VENDOR-DC-4521\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/process-logs",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "process-logs"]
+            }
+          }
+        },
+        {
+          "name": "Challans - List (by job card) — verify auto-advanced to RECEIVED",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('First challan is RECEIVED (status 1)', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.data[0].status).to.eql(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/challans",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "challans"]
+            }
+          }
+        },
+        {
+          "name": "Challan - Close",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Closed', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().data.status).to.eql(2);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/challans/{{challan_id}}/close",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "challans", "{{challan_id}}", "close"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Guard Rules (expected failures)",
+      "item": [
+        {
+          "name": "[422] Challan Request rejects process not on route",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_id\": 999999,\n    \"requested_qty\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/challan-requests",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "challan-requests"]
+            }
+          },
+          "description": "999999 isn't part of item 7's route, so it 422s even though it's a valid processes.id in isolation."
+        },
+        {
+          "name": "[422] Challan Request rejects qty exceeding pending balance at process",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_id\": {{request_process_id}},\n    \"requested_qty\": 999999\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/challan-requests",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "challan-requests"]
+            }
+          },
+          "description": "job_card_id's ordered_qty is 10 and part of it is already claimed/logged by the main flow, so 999999 always exceeds the remaining balance at this process."
+        },
+        {
+          "name": "[Fixture] Challan Request - Create (small, for dispatch-guard demo)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('guard_challan_request_id', body.data.id);",
+                  "    pm.environment.set('guard_challan_request_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_id\": {{request_process_id}},\n    \"requested_qty\": 2\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/challan-requests",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "challan-requests"]
+            }
+          }
+        },
+        {
+          "name": "[422] Challan dispatch rejects qty exceeding pending balance on request",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"destination_party_id\": {{destination_party_id}},\n    \"items\": [\n        { \"challan_request_id\": {{guard_challan_request_id}}, \"dispatched_qty\": 5 }\n    ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/challans",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "challans"]
+            }
+          },
+          "description": "The fixture request above only has 2 pending — dispatching 5 against it 422s."
+        },
+        {
+          "name": "[Fixture] Challan - Create (dispatch guard fixture fully)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('guard_challan_id', body.data.id);",
+                  "    pm.environment.set('guard_challan_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"destination_party_id\": {{destination_party_id}},\n    \"items\": [\n        { \"challan_request_id\": {{guard_challan_request_id}}, \"dispatched_qty\": 2 }\n    ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/challans",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "challans"]
+            }
+          }
+        },
+        {
+          "name": "[422] Close rejects a challan that hasn't been received yet",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/challans/{{guard_challan_id}}/close",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "challans", "{{guard_challan_id}}", "close"]
+            }
+          }
+        },
+        {
+          "name": "Challan - Mark Received (manual override)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/challans/{{guard_challan_id}}/received",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "challans", "{{guard_challan_id}}", "received"]
+            }
+          },
+          "description": "Manual path — the vendor confirmed receipt without a matching outsourced process log being posted yet."
+        },
+        {
+          "name": "[422] Mark received twice",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/challans/{{guard_challan_id}}/received",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "challans", "{{guard_challan_id}}", "received"]
+            }
+          }
+        },
+        {
+          "name": "[422] Outsourced process log requires inbound_challan_item_id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_id\": {{request_process_id}},\n    \"performed_by_type\": 2,\n    \"processor_party_id\": {{destination_party_id}},\n    \"ok_qty\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/process-logs",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "process-logs"]
+            }
+          }
+        },
+        {
+          "name": "[422] Outsourced process log rejects qty exceeding dispatched balance",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_id\": {{request_process_id}},\n    \"performed_by_type\": 2,\n    \"processor_party_id\": {{destination_party_id}},\n    \"inbound_challan_item_id\": {{challan_item_id}},\n    \"ok_qty\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/process-logs",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "process-logs"]
+            }
+          },
+          "description": "{{challan_item_id}} is the main flow's item — by the time this runs it's already fully received (outstanding 0), so any further ok_qty 422s."
+        }
+      ]
+    }
+  ]
+}

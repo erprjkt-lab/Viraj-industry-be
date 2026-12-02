@@ -1,0 +1,409 @@
+{
+  "info": {
+    "_postman_id": "b6f2a1e0-6c1a-4a5a-9c2e-location-master-0001",
+    "name": "Location Master API",
+    "description": "CRUD + hierarchy endpoints for the location_master module (self-referencing warehouse/zone/rack/bin hierarchy). Uses the shared Postman Environment's {{token}} — make sure your environment is selected (top-right dropdown) before running requests. If {{token}} is already set from logging in elsewhere in that environment, you don't need to run \"Login\" again here.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      { "key": "token", "value": "{{token}}", "type": "string" }
+    ]
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000", "type": "string" },
+    { "key": "location_id", "value": "1", "type": "string", "description": "WH-01 (Main Warehouse) from seeded dummy data; has children" },
+    { "key": "child_location_id", "value": "2", "type": "string", "description": "WH01-ZONE-A, child of location_id" },
+    { "key": "leaf_location_id", "value": "4", "type": "string", "description": "WH01-ZONEA-RACK1-BIN-01, a leaf with no children" },
+    { "key": "system_location_id", "value": "14", "type": "string", "description": "QC-HOLD, location_type=1, locked from edit/deactivate/delete" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login succeeded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.token) {",
+                  "    pm.environment.set('token', body.data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"username\": \"admin\",\n    \"password\": \"password\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/login",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "login"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Location Master",
+      "item": [
+        {
+          "name": "List Locations (all levels)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{base_url}}/api/v1/locations?per_page=50",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "locations"],
+              "query": [{ "key": "per_page", "value": "50" }]
+            }
+          }
+        },
+        {
+          "name": "List Top-Level Locations (warehouses)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{base_url}}/api/v1/locations?parent_location_id=",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "locations"],
+              "query": [{ "key": "parent_location_id", "value": "" }]
+            }
+          }
+        },
+        {
+          "name": "List Children of a Location",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{base_url}}/api/v1/locations?parent_location_id={{location_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "locations"],
+              "query": [{ "key": "parent_location_id", "value": "{{location_id}}" }]
+            }
+          }
+        },
+        {
+          "name": "Get Location by ID",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{base_url}}/api/v1/locations/{{location_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "locations", "{{location_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Get Location Tree",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{base_url}}/api/v1/locations/{{location_id}}/tree",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "locations", "{{location_id}}", "tree"]
+            }
+          }
+        },
+        {
+          "name": "Create Top-Level Location",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"code\": \"WH-NEW-01\",\n    \"name\": \"New Warehouse\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/locations",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "locations"]
+            }
+          }
+        },
+        {
+          "name": "Create Nested Location",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"code\": \"RACK-NEW-01\",\n    \"name\": \"New Rack\",\n    \"parent_location_id\": {{location_id}}\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/locations",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "locations"]
+            }
+          }
+        },
+        {
+          "name": "Update Location",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"Renamed Location\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/locations/{{leaf_location_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "locations", "{{leaf_location_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Deactivate Location",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{base_url}}/api/v1/locations/{{leaf_location_id}}/deactivate",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "locations", "{{leaf_location_id}}", "deactivate"]
+            }
+          }
+        },
+        {
+          "name": "Delete Location",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Deleted', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{base_url}}/api/v1/locations/{{leaf_location_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "locations", "{{leaf_location_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Location Master - Guard Rules (expected failures)",
+      "item": [
+        {
+          "name": "[422] Create rejects system location_type",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"code\": \"HACK-01\",\n    \"name\": \"Should be rejected\",\n    \"location_type\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/locations",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "locations"]
+            }
+          }
+        },
+        {
+          "name": "[409] Update blocked for system location",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Blocked as 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"Should be blocked\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/locations/{{system_location_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "locations", "{{system_location_id}}"]
+            }
+          }
+        },
+        {
+          "name": "[409] Deactivate blocked for system location",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Blocked as 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{base_url}}/api/v1/locations/{{system_location_id}}/deactivate",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "locations", "{{system_location_id}}", "deactivate"]
+            }
+          }
+        },
+        {
+          "name": "[409] Deactivate blocked when children exist",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Blocked as 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{base_url}}/api/v1/locations/{{location_id}}/deactivate",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "locations", "{{location_id}}", "deactivate"]
+            }
+          }
+        },
+        {
+          "name": "[409] Delete blocked for system location",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Blocked as 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{base_url}}/api/v1/locations/{{system_location_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "locations", "{{system_location_id}}"]
+            }
+          }
+        },
+        {
+          "name": "[409] Delete blocked when children exist",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Blocked as 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{base_url}}/api/v1/locations/{{location_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "locations", "{{location_id}}"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

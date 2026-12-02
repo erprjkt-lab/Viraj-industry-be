@@ -1,0 +1,250 @@
+{
+  "info": {
+    "_postman_id": "d8b4c3a2-9e3c-4c7c-ae4f-item-bom-0001",
+    "name": "Item BOM API",
+    "description": "CRUD endpoints for item_bom (components consumed per unit of an item). Run \"Auth - Login\" first — it saves {{token}} as a global variable, so this works even with \"No Environment\" selected. Every protected request sends an explicit Authorization header.\n\nNote: there is no single-line \"show\" endpoint — BOM lines are only fetched as a list scoped to an item (Items - List BOM), then updated/deleted individually by their own id.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000", "type": "string" },
+    { "key": "item_id", "value": "7", "type": "string", "description": "Machined Bracket Assembly (FG) — parent item that the BOM belongs to" },
+    { "key": "component_item_id", "value": "14", "type": "string", "description": "MS Round Bar (RM) — component consumed by item_id" },
+    { "key": "uom_id", "value": "1", "type": "string" },
+    { "key": "item_bom_id", "value": "1", "type": "string", "description": "ID of a BOM line to update/delete" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Auth - Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login succeeded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.token) {",
+                  "    pm.globals.set('token', body.data.token);",
+                  "    pm.environment.set('token', body.data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"username\": \"admin\",\n    \"password\": \"password\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/login",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "login"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Item BOM",
+      "item": [
+        {
+          "name": "Item BOM - List (by item)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/items/{{item_id}}/bom",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "items", "{{item_id}}", "bom"]
+            }
+          }
+        },
+        {
+          "name": "Item BOM - Add Line",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('item_bom_id', body.data.id);",
+                  "    pm.environment.set('item_bom_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"component_item_id\": {{component_item_id}},\n    \"quantity_per_unit\": 2.5,\n    \"uom_id\": {{uom_id}},\n    \"scrap_allowance_percent\": 5,\n    \"status\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/items/{{item_id}}/bom",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "items", "{{item_id}}", "bom"]
+            }
+          }
+        },
+        {
+          "name": "Item BOM - Update Line",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Updated', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"quantity_per_unit\": 3,\n    \"scrap_allowance_percent\": 7.5\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/item-bom/{{item_bom_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "item-bom", "{{item_bom_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Item BOM - Delete Line",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Deleted', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/item-bom/{{item_bom_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "item-bom", "{{item_bom_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Item BOM - Guard Rules (expected failures)",
+      "item": [
+        {
+          "name": "[422] Add Line rejects self-reference",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"component_item_id\": {{item_id}},\n    \"quantity_per_unit\": 1,\n    \"uom_id\": {{uom_id}}\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/items/{{item_id}}/bom",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "items", "{{item_id}}", "bom"]
+            }
+          }
+        },
+        {
+          "name": "[422] Add Line rejects missing required fields",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"quantity_per_unit\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/items/{{item_id}}/bom",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "items", "{{item_id}}", "bom"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

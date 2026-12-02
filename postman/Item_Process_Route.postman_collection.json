@@ -1,0 +1,213 @@
+{
+  "info": {
+    "_postman_id": "e1f5d4b3-af4d-4d8d-bf5a-item-process-route-0001",
+    "name": "Item Process Route API",
+    "description": "Endpoints for item_process_routes (ordered shop-floor operation sequence per item). Run \"Auth - Login\" first — it saves {{token}} as a global variable, so this works even with \"No Environment\" selected. Every protected request sends an explicit Authorization header.\n\nImportant: there is no per-step update/delete endpoint by design. \"Define Route\" doubles as both insert AND update — posting a new steps array deactivates the item's previous active route and creates a fresh one in its place (see repo memory: item process routes are versioned, not edited in place). \"Deactivate Route\" removes/deactivates the whole active route for the item, not a single step.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000", "type": "string" },
+    { "key": "item_id", "value": "7", "type": "string", "description": "Machined Bracket Assembly (FG)" },
+    { "key": "process_id_1", "value": "45", "type": "string", "description": "Cutting" },
+    { "key": "process_id_2", "value": "46", "type": "string", "description": "Machining" },
+    { "key": "process_id_3", "value": "48", "type": "string", "description": "Inspection" },
+    { "key": "inactive_process_id", "value": "80", "type": "string", "description": "Deprecated Inspection (status=0) — used to demo the 422 guard" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Auth - Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login succeeded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.token) {",
+                  "    pm.globals.set('token', body.data.token);",
+                  "    pm.environment.set('token', body.data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"username\": \"admin\",\n    \"password\": \"password\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/login",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "login"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Item Process Route",
+      "item": [
+        {
+          "name": "Item Process Route - Show (active route)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/items/{{item_id}}/process-route",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "items", "{{item_id}}", "process-route"]
+            }
+          }
+        },
+        {
+          "name": "Item Process Route - Define Route (Insert / Update)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"steps\": [\n        { \"process_id\": {{process_id_1}}, \"cycle_time_seconds\": 120, \"is_optional\": false },\n        { \"process_id\": {{process_id_2}}, \"cycle_time_seconds\": 300, \"is_optional\": false },\n        { \"process_id\": {{process_id_3}}, \"cycle_time_seconds\": 60, \"is_optional\": true }\n    ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/items/{{item_id}}/process-route",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "items", "{{item_id}}", "process-route"]
+            }
+          }
+        },
+        {
+          "name": "Item Process Route - Deactivate Route",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Deactivated', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/items/{{item_id}}/process-route",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "items", "{{item_id}}", "process-route"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Item Process Route - Guard Rules (expected failures)",
+      "item": [
+        {
+          "name": "[422] Define Route rejects inactive process",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"steps\": [\n        { \"process_id\": {{inactive_process_id}} }\n    ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/items/{{item_id}}/process-route",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "items", "{{item_id}}", "process-route"]
+            }
+          }
+        },
+        {
+          "name": "[422] Define Route rejects empty steps",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"steps\": []\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/items/{{item_id}}/process-route",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "items", "{{item_id}}", "process-route"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

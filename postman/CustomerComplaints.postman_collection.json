@@ -1,0 +1,195 @@
+{
+  "info": {
+    "_postman_id": "c7a1e9d0-3b2f-4a6e-9c0d-customercomplaints-0001",
+    "name": "Customer Complaints API",
+    "description": "customer_complaints + complaint_resolutions — only the core APIs (Create, List, Show, Update, Delete, Resolution). Run \"Auth - Login\" first — it saves {{token}} as a global variable, so this works even with \"No Environment\" selected. Every protected request sends an explicit Authorization header.\n\nThis collection is NOT self-contained: fill in {{party_id}}, {{item_id}}, {{location_id}} yourself (an existing active-customer party id, an item id, and a location id) before running Complaint - Create. No Setup/Guard-Rules folders here on purpose.\n\nStatus: 0=Open, 1=In Review, 2=Resolved, 3=Closed. Filing a resolution auto-moves the complaint to Resolved. Delete reverses the auto-created stock-return movement (if any) before soft-deleting, and is blocked once the complaint is Closed.\n\ndefect_image / report_document are real file uploads (multipart form-data) — both are optional; leave their src blank to run without attaching a file, or attach a real one locally in Postman.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000", "type": "string" },
+    { "key": "party_id", "value": "", "type": "string", "description": "An existing active-customer party id — fill in manually" },
+    { "key": "item_id", "value": "", "type": "string", "description": "An existing item id — fill in manually" },
+    { "key": "location_id", "value": "", "type": "string", "description": "An existing location id (for product_returned=true) — fill in manually" },
+    { "key": "complaint_id", "value": "", "type": "string", "description": "Set by Complaint - Create" }
+  ],
+  "item": [
+    {
+      "name": "Auth - Login",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Login succeeded', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "const body = pm.response.json();",
+              "if (body && body.data && body.data.token) {",
+              "    pm.globals.set('token', body.data.token);",
+              "    pm.environment.set('token', body.data.token);",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": { "type": "noauth" },
+        "method": "POST",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n    \"username\": \"admin\",\n    \"password\": \"password\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/login",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "login"]
+        }
+      }
+    },
+    {
+      "name": "Complaint - Create",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Created', function () {",
+              "    pm.response.to.have.status(201);",
+              "});",
+              "const body = pm.response.json();",
+              "if (body && body.data && body.data.id) {",
+              "    pm.globals.set('complaint_id', body.data.id);",
+              "    pm.environment.set('complaint_id', body.data.id);",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            { "key": "complaint_date", "value": "{{$isoTimestamp}}", "type": "text" },
+            { "key": "party_id", "value": "{{party_id}}", "type": "text" },
+            { "key": "item_id", "value": "{{item_id}}", "type": "text" },
+            { "key": "complaint_description", "value": "Surface scratches found on delivery.", "type": "text" },
+            { "key": "product_returned", "value": "false", "type": "text" },
+            { "key": "return_location_id", "value": "{{location_id}}", "type": "text", "disabled": true },
+            { "key": "batch_no", "value": "B-COMPLAINT-01", "type": "text", "disabled": true },
+            { "key": "returned_qty", "value": "1", "type": "text", "disabled": true },
+            { "key": "defect_image", "type": "file", "src": [] }
+          ]
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/customer-complaints",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "customer-complaints"]
+        }
+      },
+      "description": "Enable/fill the return_location_id, batch_no, returned_qty fields (and set product_returned to true) to also test the auto stock-return credit. defect_image is optional — attach a real file locally to exercise the actual upload."
+    },
+    {
+      "name": "Complaints - List",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/customer-complaints",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "customer-complaints"]
+        }
+      }
+    },
+    {
+      "name": "Complaint - Show",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/customer-complaints/{{complaint_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "customer-complaints", "{{complaint_id}}"]
+        }
+      }
+    },
+    {
+      "name": "Complaint - Update",
+      "request": {
+        "method": "PUT",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n    \"complaint_description\": \"Updated: two units affected, not one.\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/customer-complaints/{{complaint_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "customer-complaints", "{{complaint_id}}"]
+        }
+      },
+      "description": "Blocked with a 422 once the complaint's status is Closed."
+    },
+    {
+      "name": "Resolution - Create",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            { "key": "report_number", "value": "8D-{{$randomInt}}", "type": "text" },
+            { "key": "action_taken", "value": "Re-inspected the batch and retrained the operator on the surface-finish check.", "type": "text" },
+            { "key": "customer_feedback_reference", "value": "Customer confirmed replacement units are acceptable.", "type": "text" },
+            { "key": "report_document", "type": "file", "src": [] }
+          ]
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/customer-complaints/{{complaint_id}}/resolutions",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "customer-complaints", "{{complaint_id}}", "resolutions"]
+        }
+      },
+      "description": "report_document is optional — attach a real PDF/DOC locally to exercise the actual upload. Filing this moves the complaint to status 2 (Resolved)."
+    },
+    {
+      "name": "Complaint - Delete",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/customer-complaints/{{complaint_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "customer-complaints", "{{complaint_id}}"]
+        }
+      },
+      "description": "Soft-deletes the complaint. If product_returned was true, this also reverses the auto-created stock-return movement first. Blocked with a 422 once the complaint's status is Closed."
+    }
+  ]
+}

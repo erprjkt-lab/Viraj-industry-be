@@ -1,0 +1,979 @@
+{
+  "info": {
+    "_postman_id": "b3d7f6a2-4c1e-4f9d-a2e3-output-0001",
+    "name": "Production Output API",
+    "description": "rejections, rejection_reviews, and production_receipts (Production Module — Output + Rejection Review). Run \"Auth - Login\" first — it saves {{token}} as a global variable, so this works even with \"No Environment\" selected. Every protected request sends an explicit Authorization header.\n\nproduction_receipts has no create endpoint of its own — it's created as a side effect of Movements & Acceptances' \"Movement - Create\"/\"Movement - Receive to Store\", specifically when to_process_id is sent as null (only valid when from_process_id is the job card's LAST route step): that call posts finished-goods stock via StockService (no QC-hold staging, mirrors GRN's QC-accept pattern) and records a production_receipts row with the resulting stock_movement_id. Logging ok_qty via Process Log - Create no longer does this automatically — it just leaves the qty as to_move/pending at that step. rejections still auto-creates: logging rejected_qty>0 against any step raises a rejection row directly off Process Log - Create.\n\nRejection Review: a rejection's rejected_qty can be split across multiple partial reviews over time — pending_qty = rejected_qty - sum(reviewed_qty so far). Each review records a decision: Reject/scrap (decision=1, capturing whether the defect originated Inhouse on a machine, or from an Outsource vendor's challan — the challan is auto-derived when the rejection's own process log was itself an outsourced receipt, otherwise pass challan_item_id explicitly) or Rework (decision=2, capturing which route step — the rejection's own process or an EARLIER one, never later — the qty goes back to). Every review then needs its own separate approval. Approving a Rework review auto-creates a JobCardMovement (from the rejection's own process, back to the chosen rework_process_id) tagged with rejection_review_id — accept it like any other movement, then log the redo against inbound_rework_review_id on Process Log - Create. Both the movement and the redo log expose is_rework=true for reporting. See the 'Rework Execution' folder.\n\nSelf-contained: \"Setup\" creates a fresh item/route/job card and logs a rejection, so the whole collection runs top-to-bottom without depending on another collection's state.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000", "type": "string" },
+    { "key": "item_id", "value": "", "type": "string", "description": "Set by Setup > FG Item - Create" },
+    { "key": "component_item_id", "value": "", "type": "string", "description": "Set by Setup > RM Item - Create" },
+    { "key": "machine_id", "value": "", "type": "string", "description": "Set by Setup > Machine Item - Create" },
+    { "key": "reject_reason_id", "value": "", "type": "string", "description": "Set by Setup > Rejection Reason - Create (type=1, Reject)" },
+    { "key": "rework_reason_id", "value": "", "type": "string", "description": "Set by Setup > Rejection Reason - Create (type=2, Rework)" },
+    { "key": "process_id", "value": "", "type": "string", "description": "Set by Setup > Process - Create (single-step route)" },
+    { "key": "location_id", "value": "1", "type": "string", "description": "WH-01 Main Warehouse" },
+    { "key": "stock_adjustment_id", "value": "", "type": "string", "description": "Set by Setup > Stock Adjustment - Seed RM Stock" },
+    { "key": "job_card_id", "value": "", "type": "string", "description": "Set by Setup > Job Card - Create" },
+    { "key": "rejection_id", "value": "", "type": "string", "description": "Set by Setup > Process Log - Create (logs rejected_qty, auto-raises the rejection)" },
+    { "key": "review_id", "value": "", "type": "string", "description": "Set by Rejection Review > Review - Reject (Inhouse)" },
+    { "key": "rework_review_id", "value": "", "type": "string", "description": "Set by Rework Execution > Review - Rework (back to same step)" },
+    { "key": "rework_movement_id", "value": "", "type": "string", "description": "Set by Rework Execution > Movements - List (verify auto-created + tagged)" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Auth - Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login succeeded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.token) {",
+                  "    pm.globals.set('token', body.data.token);",
+                  "    pm.environment.set('token', body.data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"username\": \"admin\",\n    \"password\": \"password\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/login",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "login"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Setup",
+      "item": [
+        {
+          "name": "Process - Create (single-step route)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('process_id', body.data.id);",
+                  "    pm.environment.set('process_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_name\": \"Output Demo Cutting {{$randomInt}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/processes",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "processes"]
+            }
+          }
+        },
+        {
+          "name": "FG Item - Create",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('item_id', body.data.id);",
+                  "    pm.environment.set('item_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"item_code\": \"OUT-FG-{{$randomInt}}\",\n    \"item_name\": \"Output Demo Bracket\",\n    \"uom_id\": 1,\n    \"batch_tracking\": false,\n    \"heat_tracking\": false,\n    \"serial_tracking\": false\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/finished-goods",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "finished-goods"]
+            }
+          }
+        },
+        {
+          "name": "RM Item - Create",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('component_item_id', body.data.id);",
+                  "    pm.environment.set('component_item_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"item_code\": \"OUT-RM-{{$randomInt}}\",\n    \"item_name\": \"Output Demo Raw Material\",\n    \"uom_id\": 1,\n    \"batch_tracking\": false,\n    \"heat_tracking\": false,\n    \"serial_tracking\": false\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/raw-materials",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "raw-materials"]
+            }
+          }
+        },
+        {
+          "name": "Machine Item - Create",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('machine_id', body.data.id);",
+                  "    pm.environment.set('machine_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"item_code\": \"OUT-MC-{{$randomInt}}\",\n    \"item_name\": \"Output Demo Lathe\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/machines",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "machines"]
+            }
+          }
+        },
+        {
+          "name": "Rejection Reason - Create (type=1, Reject)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('reject_reason_id', body.data.id);",
+                  "    pm.environment.set('reject_reason_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"type\": 1,\n    \"reason\": \"Dimension Out of Tolerance\",\n    \"code\": \"DIM-OOT\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/rejection-reasons",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "rejection-reasons"]
+            }
+          }
+        },
+        {
+          "name": "Rejection Reason - Create (type=2, Rework)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('rework_reason_id', body.data.id);",
+                  "    pm.environment.set('rework_reason_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"type\": 2,\n    \"reason\": \"Re-machining Required\",\n    \"code\": \"REMACH\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/rejection-reasons",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "rejection-reasons"]
+            }
+          }
+        },
+        {
+          "name": "Item BOM - Add Line",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"component_item_id\": {{component_item_id}},\n    \"quantity_per_unit\": 1,\n    \"uom_id\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/items/{{item_id}}/bom",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "items", "{{item_id}}", "bom"]
+            }
+          }
+        },
+        {
+          "name": "Item Process Route - Create",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"steps\": [\n        { \"process_id\": {{process_id}} }\n    ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/items/{{item_id}}/process-route",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "items", "{{item_id}}", "process-route"]
+            }
+          }
+        },
+        {
+          "name": "Job Card - Create",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('job_card_id', body.data.id);",
+                  "    pm.environment.set('job_card_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"job_card_date\": \"{{$isoTimestamp}}\",\n    \"target_date\": \"{{$isoTimestamp}}\",\n    \"item_id\": {{item_id}},\n    \"ordered_qty\": 10,\n    \"output_location_id\": {{location_id}}\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards"]
+            }
+          }
+        },
+        {
+          "name": "Stock Adjustment - Seed RM Stock (fresh item starts at 0)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('stock_adjustment_id', body.data.id);",
+                  "    pm.environment.set('stock_adjustment_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"adjustment_date\": \"{{$isoTimestamp}}\",\n    \"location_id\": {{location_id}},\n    \"reason\": \"PHYSICAL_COUNT\",\n    \"items\": [\n        { \"item_id\": {{component_item_id}}, \"physical_qty\": 20 }\n    ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/stock-adjustments",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "stock-adjustments"]
+            }
+          },
+          "description": "Physical-count reconciliation — simplest way to seed stock for a brand-new item without going through GRN (which for Raw Material items now also requires an approved IIR before QC-accept). Created as DRAFT — run the Approve request next, since that's what actually posts the stock."
+        },
+        {
+          "name": "Stock Adjustment - Approve (posts the stock)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/stock-adjustments/{{stock_adjustment_id}}/approve",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "stock-adjustments", "{{stock_adjustment_id}}", "approve"]
+            }
+          }
+        },
+        {
+          "name": "Material Issue - Issue Component (unblocks first-step logging gate)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"component_item_id\": {{component_item_id}},\n    \"batches\": [\n        { \"store_location_id\": {{location_id}}, \"issued_qty\": 10 }\n    ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/material-issues",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "material-issues"]
+            }
+          },
+          "description": "Requires RM stock in location {{location_id}} — if this 422s with insufficient stock, stock some of {{component_item_id}} in first (e.g. via the Grn collection) or via any earlier setup in this Postman session."
+        },
+        {
+          "name": "Process Log - Create (single/last step, ok_qty 8 + rejected_qty 2)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_id\": {{process_id}},\n    \"performed_by_type\": 1,\n    \"processor_employee_id\": 1,\n    \"operator_id\": 1,\n    \"shift_id\": 1,\n    \"ok_qty\": 8,\n    \"rejected_qty\": 2\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/process-logs",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "process-logs"]
+            }
+          },
+          "description": "Single-step route, so this is also the last step. ok_qty no longer auto-posts to stock here — it just sits as to_move/pending until the explicit 'Movement - Receive to Store' request (Movements & Acceptances collection) is called with from_process_id: {{process_id}}, to_process_id: null. 2 rejected_qty still auto-raises a rejection row (rejected_qty=2, split later: 1 goes to Reject/Scrap in the Rejection Review folder, 1 goes to Rework in the Rework Execution folder). Run 'Rejection - Find id (by job card)' next to capture rejection_id."
+        },
+        {
+          "name": "Rejection - Find id (by job card)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data[0] && body.data[0].id) {",
+                  "    pm.globals.set('rejection_id', body.data[0].id);",
+                  "    pm.environment.set('rejection_id', body.data[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/rejections",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "rejections"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Output",
+      "item": [
+        {
+          "name": "Rejections - List (by job card)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/rejections",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "rejections"]
+            }
+          }
+        },
+        {
+          "name": "Movement - Receive to Store (posts the FG stock)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"from_process_id\": {{process_id}},\n    \"to_process_id\": null,\n    \"moved_qty\": 8\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/movements",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "movements"]
+            }
+          },
+          "description": "This is what actually posts the 8 ok_qty logged above into finished-goods stock — to_process_id: null means 'receive into store', only valid because {{process_id}} is this job card's last (and only) route step. Run this before 'Production Receipts - List' below, otherwise that list comes back empty."
+        },
+        {
+          "name": "Production Receipts - List (by job card)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/production-receipts",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "production-receipts"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Rejection Review",
+      "item": [
+        {
+          "name": "Rejections - Pending (across all job cards)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/rejections/pending",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "rejections", "pending"]
+            }
+          },
+          "description": "Global list — every rejection across every job card whose pending_qty is still > 0. This is the list the review screen starts from."
+        },
+        {
+          "name": "[422] Review rejects qty exceeding the pending balance",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"reviewed_qty\": 999999,\n    \"decision\": 2,\n    \"reason_id\": {{rework_reason_id}},\n    \"rework_process_id\": {{process_id}}\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/rejections/{{rejection_id}}/reviews",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "rejections", "{{rejection_id}}", "reviews"]
+            }
+          },
+          "description": "Runs before 'Review - Reject (Inhouse)' below has consumed the pending qty (still 1 at this point) — 999999 always exceeds it."
+        },
+        {
+          "name": "[422] Reject/Inhouse requires machine_id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"reviewed_qty\": 0.1,\n    \"decision\": 1,\n    \"reason_id\": {{reject_reason_id}},\n    \"origin_type\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/rejections/{{rejection_id}}/reviews",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "rejections", "{{rejection_id}}", "reviews"]
+            }
+          },
+          "description": "reviewed_qty 0.1 is still within the pending balance (2) at this point, so this correctly fails on the missing machine_id, not on qty."
+        },
+        {
+          "name": "Review - Reject (Inhouse)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('review_id', body.data.id);",
+                  "    pm.environment.set('review_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"reviewed_qty\": 1,\n    \"decision\": 1,\n    \"reason_id\": {{reject_reason_id}},\n    \"origin_type\": 1,\n    \"machine_id\": {{machine_id}}\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/rejections/{{rejection_id}}/reviews",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "rejections", "{{rejection_id}}", "reviews"]
+            }
+          },
+          "description": "decision: 1=Reject/Scrap, 2=Rework. reason_id is always required and must point at a rejection_reasons row whose type matches decision (type 1=Reject, 2=Rework — see Setup). origin_type (only for decision=1): 1=Inhouse (requires machine_id), 2=Outsource (requires challan_item_id, or auto-derived if the rejection's own process log was itself an outsourced receipt — vendor_id is always derived from the challan, never entered directly)."
+        },
+        {
+          "name": "Review - Approve",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/rejection-reviews/{{review_id}}/approve",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "rejection-reviews", "{{review_id}}", "approve"]
+            }
+          }
+        },
+        {
+          "name": "Reviews - List (by rejection)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/rejections/{{rejection_id}}/reviews",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "rejections", "{{rejection_id}}", "reviews"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Rework Execution",
+      "item": [
+        {
+          "name": "Review - Rework (back to same step)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('rework_review_id', body.data.id);",
+                  "    pm.environment.set('rework_review_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"reviewed_qty\": 1,\n    \"decision\": 2,\n    \"reason_id\": {{rework_reason_id}},\n    \"rework_process_id\": {{process_id}}\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/rejections/{{rejection_id}}/reviews",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "rejections", "{{rejection_id}}", "reviews"]
+            }
+          },
+          "description": "The 1 qty left pending after 'Review - Reject (Inhouse)' consumed the other 1. rework_process_id = {{process_id}} (this job card's only step) — allowed since it's the rejection's own process. No movement exists yet at this point; only approving the review creates one."
+        },
+        {
+          "name": "[422] Redo log rejects a rework review that isn't approved yet",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_id\": {{process_id}},\n    \"performed_by_type\": 1,\n    \"processor_employee_id\": 1,\n    \"operator_id\": 1,\n    \"shift_id\": 1,\n    \"ok_qty\": 1,\n    \"inbound_rework_review_id\": {{rework_review_id}}\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/process-logs",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "process-logs"]
+            }
+          },
+          "description": "Runs BEFORE 'Review - Approve' below, while rework_review_id is still status=Submitted — a redo log can only reference an approved Rework review."
+        },
+        {
+          "name": "Review - Approve (auto-creates the rework movement)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/rejection-reviews/{{rework_review_id}}/approve",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "rejection-reviews", "{{rework_review_id}}", "approve"]
+            }
+          },
+          "description": "On approval, RejectionReviewService auto-creates a JobCardMovement: from_process_id = the rejection's own process, to_process_id = rework_process_id, moved_qty = reviewed_qty, tagged rejection_review_id. See the next request."
+        },
+        {
+          "name": "Movements - List (verify auto-created + tagged)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Movement was auto-created and tagged as rework', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.data.length).to.be.above(0);",
+                  "    const movement = body.data[0];",
+                  "    pm.expect(movement.rejection_review_id).to.eql(parseInt(pm.globals.get('rework_review_id')));",
+                  "    pm.expect(movement.is_rework).to.eql(true);",
+                  "    pm.globals.set('rework_movement_id', movement.id);",
+                  "    pm.environment.set('rework_movement_id', movement.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/movements",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "movements"]
+            }
+          }
+        },
+        {
+          "name": "Movement - Accept",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"accepted_qty\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/movements/{{rework_movement_id}}/accept",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "movements", "{{rework_movement_id}}", "accept"]
+            }
+          },
+          "description": "Same acceptance screen used for any ordinary movement — nothing rework-specific here."
+        },
+        {
+          "name": "Process Log - Redo (tagged against the rework review)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created and tagged as rework', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.data.inbound_rework_review_id).to.eql(parseInt(pm.globals.get('rework_review_id')));",
+                  "    pm.expect(body.data.is_rework).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_id\": {{process_id}},\n    \"performed_by_type\": 1,\n    \"processor_employee_id\": 1,\n    \"operator_id\": 1,\n    \"shift_id\": 1,\n    \"ok_qty\": 1,\n    \"inbound_rework_review_id\": {{rework_review_id}}\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/process-logs",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "process-logs"]
+            }
+          },
+          "description": "This process is this job card's only (and last) step. ok_qty=1 here sits as rework to_move/pending until a follow-up 'Movement - Receive to Store' call (from_process_id: {{process_id}}, to_process_id: null, is_rework: true) posts it as a SECOND finished-goods production receipt — the reworked piece becoming FG. Without inbound_rework_review_id this would 422 (the process already logged 10/10 of ordered_qty on its first pass); the rework tag exempts it from that ceiling and checks against the review's own balance instead."
+        },
+        {
+          "name": "[422] Redo log rejects qty exceeding the review's own balance",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_id\": {{process_id}},\n    \"performed_by_type\": 1,\n    \"processor_employee_id\": 1,\n    \"operator_id\": 1,\n    \"shift_id\": 1,\n    \"ok_qty\": 1,\n    \"inbound_rework_review_id\": {{rework_review_id}}\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/process-logs",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "process-logs"]
+            }
+          },
+          "description": "Runs AFTER the redo log above already consumed the review's full reviewed_qty (1) — the outstanding balance is now 0, so this 422s."
+        }
+      ]
+    },
+    {
+      "name": "Guard Rules (expected failures)",
+      "item": [
+        {
+          "name": "[422] Approve rejects an already-approved review",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/rejection-reviews/{{review_id}}/approve",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "rejection-reviews", "{{review_id}}", "approve"]
+            }
+          },
+          "description": "Run 'Review - Approve' first so {{review_id}} is already approved, then run this — approving it again 422s."
+        }
+      ]
+    }
+  ]
+}

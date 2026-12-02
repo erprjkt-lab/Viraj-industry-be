@@ -1,0 +1,474 @@
+{
+    "info": {
+        "_postman_id": "a1b2c3d4-reports-0001",
+        "name": "Reports API",
+        "description": "19 report endpoints, each gated by its own permission (not reused from the raw-data module, since reports are a separate grant).\n\nScoped to the logged-in employee's own created_by records (unless is_super_admin): Job Card Status, Sales Register, Production Output, GRN Register.\nEverything else is company-wide once granted.\n\nRun Login first - token auto-saves. Log in as different employees to see scoping and the 403 when a permission is missing.",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    },
+    "variable": [
+        {
+            "key": "base_url",
+            "value": "http://127.0.0.1:8000",
+            "type": "string"
+        }
+    ],
+    "item": [
+        {
+            "name": "Login",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "const body = pm.response.json();",
+                            "if (body && body.data && body.data.token) { pm.globals.set('token', body.data.token); }"
+                        ]
+                    }
+                }
+            ],
+            "request": {
+                "auth": { "type": "noauth" },
+                "method": "POST",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Content-Type", "value": "application/json" }
+                ],
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n    \"username\": \"admin\",\n    \"password\": \"password\"\n}"
+                },
+                "url": {
+                    "raw": "{{base_url}}/api/v1/login",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "login"]
+                },
+                "description": "Login as whichever employee you want to test the report as. Token auto-saves."
+            }
+        },
+        {
+            "name": "Stock Ledger Report",
+            "request": {
+                "method": "GET",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/api/v1/reports/stock-ledger?per_page=20",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "reports", "stock-ledger"],
+                    "query": [
+                        { "key": "per_page", "value": "20" },
+                        { "key": "item_id", "value": "", "disabled": true },
+                        { "key": "location_id", "value": "", "disabled": true },
+                        { "key": "transaction_type", "value": "", "disabled": true, "description": "1=GRN Receipt, 2=QC Accept, 3=QC Reject, 4=Reversal, 5=Sales Issue, 6=Production Issue, 7=Production Receipt, 8=Packing Issue, 9=Stock Transfer, 10=Purchase Return, 11=Production Return, 12=General Issue, 13=Adjustment In, 14=Adjustment Out, 15=Direct Issue, 16=Customer Return, 17=Opening Stock" },
+                        { "key": "from_date", "value": "", "disabled": true, "description": "YYYY-MM-DD" },
+                        { "key": "to_date", "value": "", "disabled": true, "description": "YYYY-MM-DD" }
+                    ]
+                },
+                "description": "Full stock movement history, company-wide, every row a real posted StockMovement. Paginated - response includes data[] + meta {current_page, per_page, total, last_page}.\n\nEach row: id, transaction_date, transaction_type, transaction_label, direction (IN/OUT), item_id, item_code, item_name, location_id, location_name, batch_no, heat_no, serial_no, quantity, rate, trans_id, trans_item_id.\n\nRequires 'read report-stock-ledger'."
+            }
+        },
+        {
+            "name": "Job Card Status Report",
+            "request": {
+                "method": "GET",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/api/v1/reports/job-card-status?per_page=20",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "reports", "job-card-status"],
+                    "query": [
+                        { "key": "per_page", "value": "20" },
+                        { "key": "status", "value": "", "disabled": true, "description": "0=Draft, 1=In Progress, 2=On Hold, 3=Completed, 4=Closed" },
+                        { "key": "item_id", "value": "", "disabled": true },
+                        { "key": "party_id", "value": "", "disabled": true },
+                        { "key": "from_date", "value": "", "disabled": true, "description": "YYYY-MM-DD, filters job_card_date" },
+                        { "key": "to_date", "value": "", "disabled": true, "description": "YYYY-MM-DD, filters job_card_date" },
+                        { "key": "overdue_only", "value": "1", "disabled": true }
+                    ]
+                },
+                "description": "Full job card list with real status/target date. Paginated.\n\nScoped to the logged-in employee's own job cards (created_by) - a non-super-admin only sees what they created. Log in as the super-admin employee to see every job card.\n\nEach row: id, job_card_number, job_card_date, target_date, status, status_label, is_overdue, days_overdue, item_id, item_code, item_name, party_id, party_name, current_process, ordered_qty, manufacturing_route.\n\nRequires 'read report-job-card-status'."
+            }
+        },
+        {
+            "name": "Stock Valuation Report",
+            "request": {
+                "method": "GET",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/api/v1/reports/stock-valuation?per_page=20",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "reports", "stock-valuation"],
+                    "query": [
+                        { "key": "per_page", "value": "20" },
+                        { "key": "item_id", "value": "", "disabled": true },
+                        { "key": "location_id", "value": "", "disabled": true }
+                    ]
+                },
+                "description": "Current qty x avg_rate per item/location, company-wide. Requires 'read report-stock-valuation'."
+            }
+        },
+        {
+            "name": "Reorder / Low Stock Report",
+            "request": {
+                "method": "GET",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/api/v1/reports/reorder?per_page=20",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "reports", "reorder"],
+                    "query": [
+                        { "key": "per_page", "value": "20" },
+                        { "key": "item_id", "value": "", "disabled": true },
+                        { "key": "location_id", "value": "", "disabled": true }
+                    ]
+                },
+                "description": "Every item/location below reorder_level, full paginated list (not capped top-N like the dashboard widget). Company-wide. Requires 'read report-reorder'."
+            }
+        },
+        {
+            "name": "Stock Transfer Report",
+            "request": {
+                "method": "GET",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/api/v1/reports/stock-transfer?per_page=20",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "reports", "stock-transfer"],
+                    "query": [
+                        { "key": "per_page", "value": "20" },
+                        { "key": "from_location_id", "value": "", "disabled": true },
+                        { "key": "to_location_id", "value": "", "disabled": true },
+                        { "key": "from_date", "value": "", "disabled": true },
+                        { "key": "to_date", "value": "", "disabled": true }
+                    ]
+                },
+                "description": "Every stock transfer with real item lines and total transferred qty. Company-wide. Requires 'read report-stock-transfer'."
+            }
+        },
+        {
+            "name": "Opening vs Current Stock Report",
+            "request": {
+                "method": "GET",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/api/v1/reports/opening-vs-current?per_page=20",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "reports", "opening-vs-current"],
+                    "query": [
+                        { "key": "per_page", "value": "20" },
+                        { "key": "item_id", "value": "", "disabled": true },
+                        { "key": "location_id", "value": "", "disabled": true }
+                    ]
+                },
+                "description": "Opening qty (summed from opening_stock_items) vs current qty (item_stocks) per item/location, with real variance. Company-wide. Requires 'read report-opening-vs-current'."
+            }
+        },
+        {
+            "name": "Sales Register Report",
+            "request": {
+                "method": "GET",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/api/v1/reports/sales-register?per_page=20",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "reports", "sales-register"],
+                    "query": [
+                        { "key": "per_page", "value": "20" },
+                        { "key": "party_id", "value": "", "disabled": true },
+                        { "key": "status", "value": "", "disabled": true, "description": "DRAFT, POSTED, CANCELLED" },
+                        { "key": "from_date", "value": "", "disabled": true },
+                        { "key": "to_date", "value": "", "disabled": true }
+                    ]
+                },
+                "description": "Posted sales invoice register with real net_amount. Scoped to invoices the logged-in employee created, unless super-admin. Requires 'read report-sales-register'."
+            }
+        },
+        {
+            "name": "Order Fulfillment Report",
+            "request": {
+                "method": "GET",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/api/v1/reports/order-fulfillment?per_page=20",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "reports", "order-fulfillment"],
+                    "query": [
+                        { "key": "per_page", "value": "20" },
+                        { "key": "party_id", "value": "", "disabled": true },
+                        { "key": "status", "value": "", "disabled": true, "description": "DRAFT, CONFIRMED, CLOSED, CANCELLED" },
+                        { "key": "from_date", "value": "", "disabled": true },
+                        { "key": "to_date", "value": "", "disabled": true }
+                    ]
+                },
+                "description": "Every sales order line, ordered qty vs real dispatch_qty already posted. Company-wide. Requires 'read report-order-fulfillment'."
+            }
+        },
+        {
+            "name": "Customer-wise Sales Summary",
+            "request": {
+                "method": "GET",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/api/v1/reports/customer-sales-summary?per_page=20",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "reports", "customer-sales-summary"],
+                    "query": [
+                        { "key": "per_page", "value": "20" },
+                        { "key": "from_date", "value": "", "disabled": true },
+                        { "key": "to_date", "value": "", "disabled": true }
+                    ]
+                },
+                "description": "Real net_amount summed per customer from posted sales invoices. Company-wide. Requires 'read report-customer-sales-summary'."
+            }
+        },
+        {
+            "name": "Sales Funnel Conversion Report",
+            "request": {
+                "method": "GET",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/api/v1/reports/sales-funnel",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "reports", "sales-funnel"],
+                    "query": [
+                        { "key": "from_date", "value": "", "disabled": true },
+                        { "key": "to_date", "value": "", "disabled": true }
+                    ]
+                },
+                "description": "Real row counts at each sales stage (Enquiry, Quotation, Order, Delivery Challan, Invoice) for a date range - not a paginated list, returns { from_date, to_date, stages: [{stage, count}] }. Company-wide. Requires 'read report-sales-funnel'."
+            }
+        },
+        {
+            "name": "Production Output Report",
+            "request": {
+                "method": "GET",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/api/v1/reports/production-output?per_page=20",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "reports", "production-output"],
+                    "query": [
+                        { "key": "per_page", "value": "20" },
+                        { "key": "job_card_id", "value": "", "disabled": true },
+                        { "key": "from_date", "value": "", "disabled": true },
+                        { "key": "to_date", "value": "", "disabled": true }
+                    ]
+                },
+                "description": "Every real production receipt (received_qty, received_at) against its job card's ordered_qty. Scoped to job cards the logged-in employee created, unless super-admin. Requires 'read report-production-output'."
+            }
+        },
+        {
+            "name": "Rejection Report",
+            "request": {
+                "method": "GET",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/api/v1/reports/rejections?per_page=20",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "reports", "rejections"],
+                    "query": [
+                        { "key": "per_page", "value": "20" },
+                        { "key": "job_card_id", "value": "", "disabled": true },
+                        { "key": "review_status", "value": "", "disabled": true, "description": "0=Pending, 1=Reviewed" },
+                        { "key": "from_date", "value": "", "disabled": true },
+                        { "key": "to_date", "value": "", "disabled": true }
+                    ]
+                },
+                "description": "Every real rejection row with reason looked up from rejection_reasons by code. Company-wide. Requires 'read report-rejections'."
+            }
+        },
+        {
+            "name": "Outsource Challan Report",
+            "request": {
+                "method": "GET",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/api/v1/reports/outsource-challans?per_page=20",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "reports", "outsource-challans"],
+                    "query": [
+                        { "key": "per_page", "value": "20" },
+                        { "key": "job_card_id", "value": "", "disabled": true },
+                        { "key": "status", "value": "", "disabled": true, "description": "0=Pending, 1=Fulfilled" },
+                        { "key": "from_date", "value": "", "disabled": true, "description": "YYYY-MM-DD, filters requested_at" },
+                        { "key": "to_date", "value": "", "disabled": true, "description": "YYYY-MM-DD, filters requested_at" }
+                    ]
+                },
+                "description": "Real requested/dispatched/consumed quantities per outsource request, with aging for pending ones. Company-wide. Requires 'read report-outsource-challans'."
+            }
+        },
+        {
+            "name": "GRN Register",
+            "request": {
+                "method": "GET",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/api/v1/reports/grn-register?per_page=20",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "reports", "grn-register"],
+                    "query": [
+                        { "key": "per_page", "value": "20" },
+                        { "key": "supplier_id", "value": "", "disabled": true },
+                        { "key": "status", "value": "", "disabled": true, "description": "1=Received, 2=QC Pending, 3=Completed, 4=Cancelled" },
+                        { "key": "from_date", "value": "", "disabled": true },
+                        { "key": "to_date", "value": "", "disabled": true }
+                    ]
+                },
+                "description": "Every GRN with real accepted/rejected qty summed from its own items. Scoped to GRNs the logged-in employee created, unless super-admin. Requires 'read report-grn-register'."
+            }
+        },
+        {
+            "name": "Supplier Performance Report",
+            "request": {
+                "method": "GET",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/api/v1/reports/supplier-performance?per_page=20",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "reports", "supplier-performance"],
+                    "query": [
+                        { "key": "per_page", "value": "20" },
+                        { "key": "from_date", "value": "", "disabled": true },
+                        { "key": "to_date", "value": "", "disabled": true }
+                    ]
+                },
+                "description": "Real GRN count and rejection rate per supplier, computed from accepted/rejected qty on grn_items. Company-wide. Requires 'read report-supplier-performance'."
+            }
+        },
+        {
+            "name": "Purchase Order Status Report",
+            "request": {
+                "method": "GET",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/api/v1/reports/po-status?per_page=20",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "reports", "po-status"],
+                    "query": [
+                        { "key": "per_page", "value": "20" },
+                        { "key": "supplier_id", "value": "", "disabled": true },
+                        { "key": "status", "value": "", "disabled": true, "description": "PENDING_APPROVAL, APPROVED, SENT, PARTIALLY_RECEIVED, RECEIVED, CLOSED, CANCELLED" },
+                        { "key": "from_date", "value": "", "disabled": true },
+                        { "key": "to_date", "value": "", "disabled": true }
+                    ]
+                },
+                "description": "Real ordered_qty vs received_qty per PO line, straight from purchase_order_items. Company-wide. Requires 'read report-po-status'."
+            }
+        },
+        {
+            "name": "Inspection Summary Report",
+            "request": {
+                "method": "GET",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/api/v1/reports/inspection-summary?per_page=20",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "reports", "inspection-summary"],
+                    "query": [
+                        { "key": "per_page", "value": "20" },
+                        { "key": "from_date", "value": "", "disabled": true },
+                        { "key": "to_date", "value": "", "disabled": true }
+                    ]
+                },
+                "description": "Real pass/fail counts per inspection parameter, from inspection_readings.result. Company-wide. Requires 'read report-inspection-summary'."
+            }
+        },
+        {
+            "name": "Customer Complaints Report",
+            "request": {
+                "method": "GET",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/api/v1/reports/customer-complaints?per_page=20",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "reports", "customer-complaints"],
+                    "query": [
+                        { "key": "per_page", "value": "20" },
+                        { "key": "party_id", "value": "", "disabled": true },
+                        { "key": "status", "value": "", "disabled": true, "description": "0=Open, 1=In Review, 2=Resolved, 3=Closed" },
+                        { "key": "from_date", "value": "", "disabled": true },
+                        { "key": "to_date", "value": "", "disabled": true }
+                    ]
+                },
+                "description": "Every real complaint with its resolution count and latest resolution date. Company-wide. Requires 'read report-customer-complaints'."
+            }
+        },
+        {
+            "name": "Audit / Activity Log",
+            "request": {
+                "method": "GET",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/api/v1/reports/audit-log?per_page=20&page=1",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "reports", "audit-log"],
+                    "query": [
+                        { "key": "per_page", "value": "20" },
+                        { "key": "page", "value": "1" },
+                        { "key": "document_type", "value": "", "disabled": true, "description": "Job Card, GRN, Sales Order, Sales Invoice, Stock Transfer, Opening Stock" },
+                        { "key": "from_date", "value": "", "disabled": true },
+                        { "key": "to_date", "value": "", "disabled": true }
+                    ]
+                },
+                "description": "Who created/modified what, built from real created_by/updated_by + timestamps on the core transactional tables (job cards, GRNs, sales orders/invoices, stock transfers, opening stock) - not a literal scan of every table in the schema. Company-wide. Requires 'read report-audit-log'."
+            }
+        }
+    ]
+}

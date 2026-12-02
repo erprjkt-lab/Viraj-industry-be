@@ -1,0 +1,748 @@
+{
+  "info": {
+    "_postman_id": "a9c1e5f4-6d2a-4e7b-8c3f-process-log-materials-0001",
+    "name": "Process Log & Materials API",
+    "description": "Shop-floor process logging (process_logs) plus the full Materials slice (job_card_bom_requirements, material_issues, material_returns, job_card_qty_revisions). Run \"Auth - Login\" first — it saves {{token}} as a global variable, so this works even with \"No Environment\" selected. Every protected request sends an explicit Authorization header.\n\nKey rule: logging quantity against a job card's FIRST route step is blocked with a 422 until at least one material_issues row exists for that job card (any component, any qty). Later steps are not gated this way. Other guards: the process being logged must be on the job card's route, exactly one of processor_employee_id/processor_party_id must be set (matching performed_by_type), at least one of ok_qty/rejected_qty/bypassed_qty must be > 0, and cumulative logged qty at a given step cannot exceed the job card's ordered_qty. Material issues also enforce batch_no/heat_no when the component is batch/heat-tracked, and will 422 if store stock is insufficient (via StockService).\n\nMaterial Summary (\"BOM Requirements - Material Summary\") reports, per component: required_qty (from BOM), issued_qty, used_qty (derived — NOT a stored column — from ok_qty+rejected_qty logged at the job card's FIRST route step, scaled by required_qty/ordered_qty, since material consumed for rejected pieces is consumed all the same), returned_qty, and pending_used_qty = issued_qty - (used_qty + returned_qty).\n\nMaterial returns enforce TWO caps, whichever is smaller: (1) batch-level — returned_qty cannot exceed SUM(issued) - SUM(already returned) for that exact batch_no/heat_no, so you can't return against a batch that wasn't issued, or over-return one batch while under-returning another; (2) component-level — returned_qty cannot exceed pending_used_qty, so material already consumed in production can't be returned even if some other batch still shows an issued balance. Returns are also rejected outright if the component was never issued at all. Both Material Issue and Material Return rows can be reversed via DELETE (material-issues/{id}, material-returns/{id}) — this reverses the stock movement and decrements issued_qty/returned_qty back down; blocked once the job card is COMPLETED/CLOSED (and for issues, if a return or production log already exists; for returns, if the returned stock already moved elsewhere).\n\nQuantity revisions record an old_qty/new_qty audit trail and update job_cards.ordered_qty directly, but do NOT retroactively touch already-created job_card_bom_requirements.required_qty (a frozen snapshot) — and are blocked once a job card is COMPLETED/CLOSED.\n\nSeeded demo data: job_card_id defaults to 40 (JC-0002, DRAFT, item 7, no material issued yet) — run \"Guard Rules > [422] First step blocked\" against it first to see the gate reject, THEN run \"Materials > Material Issue - Issue Component\" (stock is pre-seeded: 470 units of component 14 and 49 of component 15 at location 1) followed by \"Process Log - Create\" to see it succeed once material has been issued. job_card_id 39 (JC-0001) already has material issued and a Cutting-step log recorded if you want to skip straight to a working example — set the job_card_id variable to 39 and use process_id 46 (Machining, its next step) instead.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000", "type": "string" },
+    { "key": "job_card_id", "value": "40", "type": "string", "description": "JC-0002, DRAFT, item 7, no material issued yet" },
+    { "key": "process_id", "value": "45", "type": "string", "description": "Cutting — first route step's process id for item 7" },
+    { "key": "component_item_id", "value": "14", "type": "string", "description": "MS Round Bar — a raw-material component to issue against the job card (470 units in stock at location 1)" },
+    { "key": "store_location_id", "value": "1", "type": "string", "description": "WH-01 Main Warehouse" },
+    { "key": "batch_no", "value": "", "type": "string", "description": "Set only if component_item_id is batch-tracked. Material Return MUST reuse the same batch_no an issue was made against — the return is capped at (that batch's issued qty minus already-returned qty) AND the component's overall pending_used_qty (issued minus used-in-production minus returned), whichever is smaller." },
+    { "key": "material_issue_id", "value": "", "type": "string", "description": "Set after running Material Issue - Issue Component, to test the DELETE (reverse) endpoint" },
+    { "key": "material_return_id", "value": "", "type": "string", "description": "Set after running Material Return - Return Component, to test the DELETE (reverse) endpoint" },
+    { "key": "operator_id", "value": "1", "type": "string", "description": "employees.id (admin)" },
+    { "key": "shift_id", "value": "2", "type": "string", "description": "Morning shift" },
+    { "key": "rework_review_id", "value": "", "type": "string", "description": "An approved Rework-decision rejection_reviews.id — set this before running Process Log - Create (rework)" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Auth - Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login succeeded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.token) {",
+                  "    pm.globals.set('token', body.data.token);",
+                  "    pm.environment.set('token', body.data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"username\": \"admin\",\n    \"password\": \"password\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/login",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "login"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Materials",
+      "item": [
+        {
+          "name": "BOM Requirements - List (by job card)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/bom-requirements",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "bom-requirements"]
+            }
+          }
+        },
+        {
+          "name": "Material Issues - List (by job card)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/material-issues",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "material-issues"]
+            }
+          }
+        },
+        {
+          "name": "Material Issue - Issue Component",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data[0] && body.data[0].id) {",
+                  "    pm.collectionVariables.set('material_issue_id', body.data[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"component_item_id\": {{component_item_id}},\n    \"store_location_id\": {{store_location_id}},\n    \"batches\": [\n        { \"batch_no\": \"{{batch_no}}\", \"issued_qty\": 10 }\n    ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/material-issues",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "material-issues"]
+            }
+          },
+          "description": "Leave batch_no blank (sends \"\") if the component is not batch-tracked — the service defaults it to GENERAL. If batch-tracked, set {{batch_no}} first; the same value must be reused on the matching Material Return."
+        },
+        {
+          "name": "Material Issue - Delete (reverse)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Deleted/reversed', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/material-issues/{{material_issue_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "material-issues", "{{material_issue_id}}"]
+            }
+          },
+          "description": "Reverses the stock movement and decrements the BOM requirement's issued_qty. Blocked if the job card is COMPLETED/CLOSED, if any return has already been made against this component, or if production has already been logged on the job card."
+        },
+        {
+          "name": "BOM Requirements - Material Summary (required/issued/used/returned/pending)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/bom-requirements/material-summary",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "bom-requirements", "material-summary"]
+            }
+          },
+          "description": "Per component: required_qty (BOM), issued_qty, used_qty (derived from ok_qty+rejected_qty logged at the job card's FIRST route step, scaled by required_qty/ordered_qty), returned_qty, and pending_used_qty = issued_qty - (used_qty + returned_qty) — the ceiling a new Material Return may not exceed."
+        },
+        {
+          "name": "Material Returns - List (by job card)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/material-returns",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "material-returns"]
+            }
+          }
+        },
+        {
+          "name": "Material Return - Return Component",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.collectionVariables.set('material_return_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"component_item_id\": {{component_item_id}},\n    \"store_location_id\": {{store_location_id}},\n    \"batch_no\": \"{{batch_no}}\",\n    \"returned_qty\": 2\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/material-returns",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "material-returns"]
+            }
+          },
+          "description": "batch_no must match a batch this component was actually issued against. Rejected if returned_qty exceeds EITHER that batch's outstanding issued qty (issued-minus-already-returned, for that batch_no/heat_no only) OR the component's overall pending_used_qty — whichever cap is smaller."
+        },
+        {
+          "name": "Material Return - Delete (reverse)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Deleted/reversed', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/material-returns/{{material_return_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "material-returns", "{{material_return_id}}"]
+            }
+          },
+          "description": "Reverses the stock movement (stock-out again) and decrements the BOM requirement's returned_qty back down. Blocked if the job card is COMPLETED/CLOSED, or if the returned stock has already moved elsewhere (balance check against the original movement qty)."
+        }
+      ]
+    },
+    {
+      "name": "Qty Revision",
+      "item": [
+        {
+          "name": "Qty Revisions - List (by job card)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/qty-revisions",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "qty-revisions"]
+            }
+          }
+        },
+        {
+          "name": "Qty Revision - Revise Ordered Qty",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"new_qty\": 25,\n    \"reason\": \"Customer increased order size\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/qty-revisions",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "qty-revisions"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Process Log",
+      "item": [
+        {
+          "name": "Process Logs - List (by job card)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/process-logs",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "process-logs"]
+            }
+          }
+        },
+        {
+          "name": "Process Log - Create (in-house)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_id\": {{process_id}},\n    \"performed_by_type\": 1,\n    \"processor_employee_id\": {{operator_id}},\n    \"operator_id\": {{operator_id}},\n    \"shift_id\": {{shift_id}},\n    \"ok_qty\": 5,\n    \"rejected_qty\": 0,\n    \"bypassed_qty\": 0,\n    \"is_rework\": false\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/process-logs",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "process-logs"]
+            }
+          },
+          "description": "is_rework (boolean, optional, default false): set true when logging qty that belongs to the Rework bucket at this process. Citing inbound_rework_review_id on a redo log implies is_rework=true automatically, so it's mainly needed on later-step logs where the review is cited only for classification, or when no review is cited at all."
+        },
+        {
+          "name": "Process Log - Create (rework)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Tagged as rework', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.data.is_rework).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_id\": {{process_id}},\n    \"performed_by_type\": 1,\n    \"processor_employee_id\": {{operator_id}},\n    \"operator_id\": {{operator_id}},\n    \"shift_id\": {{shift_id}},\n    \"ok_qty\": 2,\n    \"rejected_qty\": 0,\n    \"bypassed_qty\": 0,\n    \"is_rework\": true,\n    \"inbound_rework_review_id\": {{rework_review_id}}\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/process-logs",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "process-logs"]
+            }
+          },
+          "description": "Same endpoint, with is_rework: true and inbound_rework_review_id set to an approved Rework review's id (create/approve one via the Rejection & Rework Review collection first). Set {{rework_review_id}} before running this."
+        }
+      ]
+    },
+    {
+      "name": "Guard Rules (expected failures)",
+      "item": [
+        {
+          "name": "[422] First step blocked without a material issue",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_id\": {{process_id}},\n    \"performed_by_type\": 1,\n    \"processor_employee_id\": {{operator_id}},\n    \"operator_id\": {{operator_id}},\n    \"shift_id\": {{shift_id}},\n    \"ok_qty\": 5\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/process-logs",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "process-logs"]
+            }
+          }
+        },
+        {
+          "name": "[422] Rejects process not on the job card route",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_id\": 999999,\n    \"performed_by_type\": 1,\n    \"processor_employee_id\": {{operator_id}},\n    \"operator_id\": {{operator_id}},\n    \"shift_id\": {{shift_id}},\n    \"ok_qty\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/process-logs",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "process-logs"]
+            }
+          }
+        },
+        {
+          "name": "[422] Rejects both processor_employee_id and processor_party_id set",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_id\": {{process_id}},\n    \"performed_by_type\": 1,\n    \"processor_employee_id\": {{operator_id}},\n    \"processor_party_id\": 1,\n    \"operator_id\": {{operator_id}},\n    \"shift_id\": {{shift_id}},\n    \"ok_qty\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/process-logs",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "process-logs"]
+            }
+          }
+        },
+        {
+          "name": "[422] Rejects all-zero quantities",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_id\": {{process_id}},\n    \"performed_by_type\": 1,\n    \"processor_employee_id\": {{operator_id}},\n    \"operator_id\": {{operator_id}},\n    \"shift_id\": {{shift_id}}\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/process-logs",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "process-logs"]
+            }
+          }
+        },
+        {
+          "name": "[422] Rejects quantity exceeding job card ordered_qty at a step",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"process_id\": {{process_id}},\n    \"performed_by_type\": 1,\n    \"processor_employee_id\": {{operator_id}},\n    \"operator_id\": {{operator_id}},\n    \"shift_id\": {{shift_id}},\n    \"ok_qty\": 999999\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/process-logs",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "process-logs"]
+            }
+          }
+        },
+        {
+          "name": "[422] Material Issue rejects insufficient stock",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"component_item_id\": {{component_item_id}},\n    \"store_location_id\": {{store_location_id}},\n    \"batches\": [\n        { \"issued_qty\": 999999 }\n    ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/material-issues",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "material-issues"]
+            }
+          }
+        },
+        {
+          "name": "[422] Material Return rejects qty exceeding batch's outstanding issued",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"component_item_id\": {{component_item_id}},\n    \"store_location_id\": {{store_location_id}},\n    \"batch_no\": \"{{batch_no}}\",\n    \"returned_qty\": 999999\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/material-returns",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "material-returns"]
+            }
+          },
+          "description": "Cap 1 of 2: returned_qty cannot exceed SUM(issued_qty) - SUM(already returned_qty) for this exact batch_no/heat_no combination, even if other batches of the same component still have balance."
+        },
+        {
+          "name": "[422] Material Return rejects qty exceeding pending_used_qty",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"component_item_id\": {{component_item_id}},\n    \"store_location_id\": {{store_location_id}},\n    \"batch_no\": \"{{batch_no}}\",\n    \"returned_qty\": 999999\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/material-returns",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "material-returns"]
+            }
+          },
+          "description": "Cap 2 of 2: even when the batch itself has enough outstanding qty, returned_qty cannot exceed the component's overall pending_used_qty (issued_qty - used_qty - returned_qty) — material already consumed in production (via process_logs at the first route step) can't be returned. Run after logging enough ok_qty/rejected_qty via Process Log - Create to push pending_used_qty below the batch's outstanding amount, to see this specific cap bind instead of Cap 1."
+        },
+        {
+          "name": "[422] Material Return rejects a component that was never issued",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"component_item_id\": 999999,\n    \"store_location_id\": {{store_location_id}},\n    \"returned_qty\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/material-returns",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "material-returns"]
+            }
+          }
+        },
+        {
+          "name": "[422] Qty Revision requires a reason",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"new_qty\": 25\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/qty-revisions",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "qty-revisions"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

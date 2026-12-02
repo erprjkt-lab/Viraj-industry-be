@@ -1,0 +1,666 @@
+{
+    "info": {
+        "_postman_id": "d3f8a1c2-9b4e-4f1a-item-wise-listing-0001",
+        "name": "Item-Wise Listing APIs",
+        "description": "Flat, item-wise listing endpoints across every header+item module: GRN, Purchase Order, Sales Order, Purchase Enquiry, Sales Enquiry, Delivery Challan, Sales Invoice. Each endpoint returns one row per line item with its parent header's key fields (number/date/status/party) and item/uom master fields already flattened in via a real SQL JOIN - no nested 'item'/'uom'/'header' sub-objects, unlike the nested item arrays returned inside each module's own GET /{resource}/{id} response.\n\nRun \"Auth - Login\" first - it saves {{token}} as a global variable, so this works even with \"No Environment\" selected. Every protected request sends an explicit Authorization header.\n\nAll requests default to per_page=15 and work with no further setup. Fill in the optional filter query params (item_id, status, from_date/to_date, etc. - see each folder's request description for its exact filter set) to narrow results; leave them blank to list everything.",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    },
+    "variable": [
+        {
+            "key": "base_url",
+            "value": "http://127.0.0.1:8000",
+            "type": "string"
+        },
+        {
+            "key": "item_id",
+            "value": "",
+            "type": "string",
+            "description": "Filter by item_master id - fill in manually"
+        },
+        {
+            "key": "grn_id",
+            "value": "",
+            "type": "string"
+        },
+        {
+            "key": "purchase_order_id",
+            "value": "",
+            "type": "string"
+        },
+        {
+            "key": "sales_order_id",
+            "value": "",
+            "type": "string"
+        },
+        {
+            "key": "purchase_enquiry_id",
+            "value": "",
+            "type": "string"
+        },
+        {
+            "key": "sales_enquiry_id",
+            "value": "",
+            "type": "string"
+        },
+        {
+            "key": "delivery_challan_id",
+            "value": "",
+            "type": "string"
+        },
+        {
+            "key": "sales_invoice_id",
+            "value": "",
+            "type": "string"
+        },
+        {
+            "key": "supplier_id",
+            "value": "",
+            "type": "string"
+        },
+        {
+            "key": "party_id",
+            "value": "",
+            "type": "string"
+        },
+        {
+            "key": "status",
+            "value": "",
+            "type": "string"
+        },
+        {
+            "key": "line_status",
+            "value": "",
+            "type": "string"
+        },
+        {
+            "key": "priority",
+            "value": "",
+            "type": "string"
+        },
+        {
+            "key": "feasible_status",
+            "value": "",
+            "type": "string"
+        },
+        {
+            "key": "from_date",
+            "value": "",
+            "type": "string"
+        },
+        {
+            "key": "to_date",
+            "value": "",
+            "type": "string"
+        }
+    ],
+    "item": [
+        {
+            "name": "Auth - Login",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test('Login succeeded', function () {",
+                            "    pm.response.to.have.status(200);",
+                            "});",
+                            "const body = pm.response.json();",
+                            "if (body && body.data && body.data.token) {",
+                            "    pm.globals.set('token', body.data.token);",
+                            "    pm.environment.set('token', body.data.token);",
+                            "}"
+                        ]
+                    }
+                }
+            ],
+            "request": {
+                "auth": {
+                    "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "Accept",
+                        "value": "application/json"
+                    },
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    }
+                ],
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n    \"username\": \"admin\",\n    \"password\": \"password\"\n}"
+                },
+                "url": {
+                    "raw": "{{base_url}}/api/v1/login",
+                    "host": [
+                        "{{base_url}}"
+                    ],
+                    "path": [
+                        "api",
+                        "v1",
+                        "login"
+                    ]
+                }
+            }
+        },
+        {
+            "name": "GRN Items",
+            "item": [
+                {
+                    "name": "GRN Items - List",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{token}}"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/grn-items?per_page=15&item_id={{item_id}}&grn_id={{grn_id}}&supplier_id={{supplier_id}}&line_status={{line_status}}&from_date={{from_date}}&to_date={{to_date}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "grn-items"
+                            ],
+                            "query": [
+                                {
+                                    "key": "per_page",
+                                    "value": "15"
+                                },
+                                {
+                                    "key": "item_id",
+                                    "value": "{{item_id}}"
+                                },
+                                {
+                                    "key": "grn_id",
+                                    "value": "{{grn_id}}"
+                                },
+                                {
+                                    "key": "supplier_id",
+                                    "value": "{{supplier_id}}"
+                                },
+                                {
+                                    "key": "line_status",
+                                    "value": "{{line_status}}"
+                                },
+                                {
+                                    "key": "from_date",
+                                    "value": "{{from_date}}"
+                                },
+                                {
+                                    "key": "to_date",
+                                    "value": "{{to_date}}"
+                                }
+                            ]
+                        },
+                        "description": "Item-wise flat listing across every GRN - each row is a grn_items line joined to its GRN header (grn_no, grn_date, supplier_name), the originating PO (po_number), item_master (item_code, item_name, item_type), material_grades, and location_master. line_status: 0=Received-Blocked, 1=QC Pending, 2=QC Done, 3=Stock Posted, 4=Cancelled."
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Purchase Requisition Items",
+            "item": [
+                {
+                    "name": "Purchase Requisition Items - List",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{token}}"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/purchase-requisition-items?per_page=15&item_id={{item_id}}&purchase_requisition_id={{purchase_requisition_id}}&department_id={{department_id}}&status={{status}}&from_date={{from_date}}&to_date={{to_date}}&pending_only=&search=",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "purchase-requisition-items"
+                            ],
+                            "query": [
+                                {
+                                    "key": "per_page",
+                                    "value": "15"
+                                },
+                                {
+                                    "key": "item_id",
+                                    "value": "{{item_id}}"
+                                },
+                                {
+                                    "key": "purchase_requisition_id",
+                                    "value": "{{purchase_requisition_id}}"
+                                },
+                                {
+                                    "key": "department_id",
+                                    "value": "{{department_id}}"
+                                },
+                                {
+                                    "key": "status",
+                                    "value": "{{status}}"
+                                },
+                                {
+                                    "key": "from_date",
+                                    "value": "{{from_date}}"
+                                },
+                                {
+                                    "key": "to_date",
+                                    "value": "{{to_date}}"
+                                },
+                                {
+                                    "key": "pending_only",
+                                    "value": ""
+                                },
+                                {
+                                    "key": "search",
+                                    "value": ""
+                                }
+                            ]
+                        },
+                        "description": "Item-wise flat listing across every Purchase Requisition - each row is a purchase_requisition_items line joined to its requisition header (requisition_number, requisition_date, requisition_status, priority, department_name), item_master, and uoms. pending_only restricts to approved requisitions with pending_qty > 0."
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Purchase Order Items",
+            "item": [
+                {
+                    "name": "Purchase Order Items - List",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{token}}"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/purchase-order-items?per_page=15&item_id={{item_id}}&purchase_order_id={{purchase_order_id}}&supplier_id={{supplier_id}}&status={{status}}&from_date={{from_date}}&to_date={{to_date}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "purchase-order-items"
+                            ],
+                            "query": [
+                                {
+                                    "key": "per_page",
+                                    "value": "15"
+                                },
+                                {
+                                    "key": "item_id",
+                                    "value": "{{item_id}}"
+                                },
+                                {
+                                    "key": "purchase_order_id",
+                                    "value": "{{purchase_order_id}}"
+                                },
+                                {
+                                    "key": "supplier_id",
+                                    "value": "{{supplier_id}}"
+                                },
+                                {
+                                    "key": "status",
+                                    "value": "{{status}}"
+                                },
+                                {
+                                    "key": "from_date",
+                                    "value": "{{from_date}}"
+                                },
+                                {
+                                    "key": "to_date",
+                                    "value": "{{to_date}}"
+                                }
+                            ]
+                        },
+                        "description": "Item-wise flat listing across every Purchase Order - each row is a purchase_order_items line joined to its PO header (po_number, po_date, po_status, supplier_name), item_master, and uoms. pending_qty is computed (ordered_qty - received_qty)."
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Sales Order Items",
+            "item": [
+                {
+                    "name": "Sales Order Items - List",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{token}}"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/sales-order-items?per_page=15&item_id={{item_id}}&sales_order_id={{sales_order_id}}&party_id={{party_id}}&status={{status}}&from_date={{from_date}}&to_date={{to_date}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "sales-order-items"
+                            ],
+                            "query": [
+                                {
+                                    "key": "per_page",
+                                    "value": "15"
+                                },
+                                {
+                                    "key": "item_id",
+                                    "value": "{{item_id}}"
+                                },
+                                {
+                                    "key": "sales_order_id",
+                                    "value": "{{sales_order_id}}"
+                                },
+                                {
+                                    "key": "party_id",
+                                    "value": "{{party_id}}"
+                                },
+                                {
+                                    "key": "status",
+                                    "value": "{{status}}"
+                                },
+                                {
+                                    "key": "from_date",
+                                    "value": "{{from_date}}"
+                                },
+                                {
+                                    "key": "to_date",
+                                    "value": "{{to_date}}"
+                                }
+                            ]
+                        },
+                        "description": "Item-wise flat listing across every Sales Order - each row is a sales_order_items line joined to its SO header (order_number, order_date, order_status, party_name), item_master, and uoms."
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Purchase Enquiry Items",
+            "item": [
+                {
+                    "name": "Purchase Enquiry Items - List",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{token}}"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/purchase-enquiry-items?per_page=15&item_id={{item_id}}&purchase_enquiry_id={{purchase_enquiry_id}}&status={{status}}&priority={{priority}}&from_date={{from_date}}&to_date={{to_date}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "purchase-enquiry-items"
+                            ],
+                            "query": [
+                                {
+                                    "key": "per_page",
+                                    "value": "15"
+                                },
+                                {
+                                    "key": "item_id",
+                                    "value": "{{item_id}}"
+                                },
+                                {
+                                    "key": "purchase_enquiry_id",
+                                    "value": "{{purchase_enquiry_id}}"
+                                },
+                                {
+                                    "key": "status",
+                                    "value": "{{status}}"
+                                },
+                                {
+                                    "key": "priority",
+                                    "value": "{{priority}}"
+                                },
+                                {
+                                    "key": "from_date",
+                                    "value": "{{from_date}}"
+                                },
+                                {
+                                    "key": "to_date",
+                                    "value": "{{to_date}}"
+                                }
+                            ]
+                        },
+                        "description": "Item-wise flat listing across every Purchase Enquiry - each row is a purchase_enquiry_items line joined to its enquiry header (enquiry_number, enquiry_date, priority, enquiry_status), item_master, and uoms. Purchase Enquiry has no single supplier on the header (it is a multi-supplier broadcast), so there is no supplier_name column here."
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Sales Enquiry Items",
+            "item": [
+                {
+                    "name": "Sales Enquiry Items - List",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{token}}"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/sales-enquiry-items?per_page=15&item_id={{item_id}}&sales_enquiry_id={{sales_enquiry_id}}&party_id={{party_id}}&status={{status}}&feasible_status={{feasible_status}}&from_date={{from_date}}&to_date={{to_date}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "sales-enquiry-items"
+                            ],
+                            "query": [
+                                {
+                                    "key": "per_page",
+                                    "value": "15"
+                                },
+                                {
+                                    "key": "item_id",
+                                    "value": "{{item_id}}"
+                                },
+                                {
+                                    "key": "sales_enquiry_id",
+                                    "value": "{{sales_enquiry_id}}"
+                                },
+                                {
+                                    "key": "party_id",
+                                    "value": "{{party_id}}"
+                                },
+                                {
+                                    "key": "status",
+                                    "value": "{{status}}"
+                                },
+                                {
+                                    "key": "feasible_status",
+                                    "value": "{{feasible_status}}"
+                                },
+                                {
+                                    "key": "from_date",
+                                    "value": "{{from_date}}"
+                                },
+                                {
+                                    "key": "to_date",
+                                    "value": "{{to_date}}"
+                                }
+                            ]
+                        },
+                        "description": "Item-wise flat listing across every Sales Enquiry - each row is a sales_enquiry_items line joined to its enquiry header (enquiry_number, enquiry_date, enquiry_status, party_name), item_master, and uoms. Note both header and line have their own status - exposed separately as enquiry_status and item_status."
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Delivery Challan Items",
+            "item": [
+                {
+                    "name": "Delivery Challan Items - List",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{token}}"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/delivery-challan-items?per_page=15&item_id={{item_id}}&delivery_challan_id={{delivery_challan_id}}&party_id={{party_id}}&status={{status}}&from_date={{from_date}}&to_date={{to_date}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "delivery-challan-items"
+                            ],
+                            "query": [
+                                {
+                                    "key": "per_page",
+                                    "value": "15"
+                                },
+                                {
+                                    "key": "item_id",
+                                    "value": "{{item_id}}"
+                                },
+                                {
+                                    "key": "delivery_challan_id",
+                                    "value": "{{delivery_challan_id}}"
+                                },
+                                {
+                                    "key": "party_id",
+                                    "value": "{{party_id}}"
+                                },
+                                {
+                                    "key": "status",
+                                    "value": "{{status}}"
+                                },
+                                {
+                                    "key": "from_date",
+                                    "value": "{{from_date}}"
+                                },
+                                {
+                                    "key": "to_date",
+                                    "value": "{{to_date}}"
+                                }
+                            ]
+                        },
+                        "description": "Item-wise flat listing across every Delivery Challan - each row is a delivery_challan_items line joined to its challan header (challan_number, challan_date, challan_status, party_name), item_master, and uoms."
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Sales Invoice Items",
+            "item": [
+                {
+                    "name": "Sales Invoice Items - List",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{token}}"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/sales-invoice-items?per_page=15&item_id={{item_id}}&sales_invoice_id={{sales_invoice_id}}&party_id={{party_id}}&status={{status}}&from_date={{from_date}}&to_date={{to_date}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "sales-invoice-items"
+                            ],
+                            "query": [
+                                {
+                                    "key": "per_page",
+                                    "value": "15"
+                                },
+                                {
+                                    "key": "item_id",
+                                    "value": "{{item_id}}"
+                                },
+                                {
+                                    "key": "sales_invoice_id",
+                                    "value": "{{sales_invoice_id}}"
+                                },
+                                {
+                                    "key": "party_id",
+                                    "value": "{{party_id}}"
+                                },
+                                {
+                                    "key": "status",
+                                    "value": "{{status}}"
+                                },
+                                {
+                                    "key": "from_date",
+                                    "value": "{{from_date}}"
+                                },
+                                {
+                                    "key": "to_date",
+                                    "value": "{{to_date}}"
+                                }
+                            ]
+                        },
+                        "description": "Item-wise flat listing across every Sales Invoice - each row is a sales_invoice_items line joined to its invoice header (invoice_number, invoice_date, invoice_status, party_name), item_master, and uoms."
+                    }
+                }
+            ]
+        }
+    ]
+}

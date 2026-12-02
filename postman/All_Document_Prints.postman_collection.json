@@ -1,0 +1,428 @@
+{
+  "info": {
+    "_postman_id": "c7d8e9f0-1a2b-4c3d-8e9f-alldocprint001",
+    "name": "All Document Prints (Full PDF Coverage)",
+    "description": "Every document-level PDF print endpoint in the system, in one place. Covers Sales docs, Purchase docs, Production/Job Card docs, Inspection, and the shop-floor Tag/QR labels. Run \"Auth - Login\" first.\n\nEach request sets `Accept: application/pdf` and returns a binary PDF — use Postman's \"Send and Download\" to save it.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000", "type": "string" },
+    { "key": "sales_quotation_id", "value": "1", "type": "string" },
+    { "key": "sales_order_id", "value": "1", "type": "string" },
+    { "key": "delivery_challan_id", "value": "1", "type": "string" },
+    { "key": "sales_invoice_id", "value": "1", "type": "string" },
+    { "key": "purchase_requisition_id", "value": "1", "type": "string" },
+    { "key": "purchase_enquiry_id", "value": "1", "type": "string" },
+    { "key": "purchase_enquiry_supplier_id", "value": "1", "type": "string" },
+    { "key": "purchase_order_id", "value": "1", "type": "string" },
+    { "key": "grn_id", "value": "1", "type": "string" },
+    { "key": "purchase_invoice_id", "value": "1", "type": "string" },
+    { "key": "outsource_challan_id", "value": "1", "type": "string" },
+    { "key": "job_card_id", "value": "1", "type": "string" },
+    { "key": "inspection_report_id", "value": "1", "type": "string" },
+    { "key": "grn_item_id", "value": "1", "type": "string" },
+    { "key": "movement_id", "value": "1", "type": "string" },
+    { "key": "process_log_id", "value": "1", "type": "string" },
+    { "key": "rejection_id", "value": "1", "type": "string" },
+    { "key": "material_issue_id", "value": "1", "type": "string" },
+    { "key": "challan_item_id", "value": "1", "type": "string" },
+    { "key": "production_receipt_id", "value": "1", "type": "string" },
+    { "key": "location_id", "value": "1", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Auth - Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login succeeded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.token) {",
+                  "    pm.globals.set('token', body.data.token);",
+                  "    pm.environment.set('token', body.data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n    \"username\": \"admin\",\n    \"password\": \"password\"\n}" },
+            "url": {
+              "raw": "{{base_url}}/api/v1/login",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "login"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Sales Documents",
+      "item": [
+        {
+          "name": "Sales Quotation - PDF",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/sales-quotations/{{sales_quotation_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "sales-quotations", "{{sales_quotation_id}}", "pdf"]
+            }
+          }
+        },
+        {
+          "name": "Sales Order - PDF",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/sales-orders/{{sales_order_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "sales-orders", "{{sales_order_id}}", "pdf"]
+            }
+          }
+        },
+        {
+          "name": "Delivery Challan - PDF",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/delivery-challans/{{delivery_challan_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "delivery-challans", "{{delivery_challan_id}}", "pdf"]
+            }
+          }
+        },
+        {
+          "name": "Sales Invoice - PDF",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/sales-invoices/{{sales_invoice_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "sales-invoices", "{{sales_invoice_id}}", "pdf"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Purchase Documents",
+      "item": [
+        {
+          "name": "Purchase Requisition - PDF",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/purchase-requisitions/{{purchase_requisition_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "purchase-requisitions", "{{purchase_requisition_id}}", "pdf"]
+            }
+          }
+        },
+        {
+          "name": "Purchase Enquiry (RFQ) - PDF",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/purchase-enquiries/{{purchase_enquiry_id}}/pdf?supplier_id={{purchase_enquiry_supplier_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "purchase-enquiries", "{{purchase_enquiry_id}}", "pdf"],
+              "query": [
+                { "key": "supplier_id", "value": "{{purchase_enquiry_supplier_id}}" }
+              ]
+            },
+            "description": "RFQ is printed per-supplier — supplier_id must be one of the suppliers this enquiry was sent to."
+          }
+        },
+        {
+          "name": "Purchase Order - PDF",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/purchase-orders/{{purchase_order_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "purchase-orders", "{{purchase_order_id}}", "pdf"]
+            }
+          }
+        },
+        {
+          "name": "GRN - PDF",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/grn/{{grn_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "grn", "{{grn_id}}", "pdf"]
+            }
+          }
+        },
+        {
+          "name": "Purchase Invoice - PDF",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/purchase-invoices/{{purchase_invoice_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "purchase-invoices", "{{purchase_invoice_id}}", "pdf"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Production / Job Card Documents",
+      "item": [
+        {
+          "name": "Outsource Challan - PDF",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/challans/{{outsource_challan_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "challans", "{{outsource_challan_id}}", "pdf"]
+            }
+          }
+        },
+        {
+          "name": "Job Card - Route PDF",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/route-pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "route-pdf"]
+            }
+          }
+        },
+        {
+          "name": "Inspection Report - PDF",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-reports/{{inspection_report_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "inspection-reports", "{{inspection_report_id}}", "pdf"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Shop-floor Tags (QR PDFs)",
+      "item": [
+        {
+          "name": "Tag - GRN Batch",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tags/grn-items/{{grn_item_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tags", "grn-items", "{{grn_item_id}}", "pdf"]
+            }
+          }
+        },
+        {
+          "name": "Tag - Job Card Travel",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tags/job-cards/{{job_card_id}}/travel-pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tags", "job-cards", "{{job_card_id}}", "travel-pdf"]
+            }
+          }
+        },
+        {
+          "name": "Tag - Job Card Movement",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tags/movements/{{movement_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tags", "movements", "{{movement_id}}", "pdf"]
+            }
+          }
+        },
+        {
+          "name": "Tag - Process Log",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tags/process-logs/{{process_log_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tags", "process-logs", "{{process_log_id}}", "pdf"]
+            }
+          }
+        },
+        {
+          "name": "Tag - Rejection",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tags/rejections/{{rejection_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tags", "rejections", "{{rejection_id}}", "pdf"]
+            }
+          }
+        },
+        {
+          "name": "Tag - Material Issue",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tags/material-issues/{{material_issue_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tags", "material-issues", "{{material_issue_id}}", "pdf"]
+            }
+          }
+        },
+        {
+          "name": "Tag - Outsource Item",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tags/outsource-items/{{challan_item_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tags", "outsource-items", "{{challan_item_id}}", "pdf"]
+            }
+          }
+        },
+        {
+          "name": "Tag - FG Stock",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tags/production-receipts/{{production_receipt_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tags", "production-receipts", "{{production_receipt_id}}", "pdf"]
+            }
+          }
+        },
+        {
+          "name": "Tag - Inspection Result",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tags/inspection-reports/{{inspection_report_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tags", "inspection-reports", "{{inspection_report_id}}", "pdf"]
+            }
+          }
+        },
+        {
+          "name": "Tag - Location Bin",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tags/locations/{{location_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tags", "locations", "{{location_id}}", "pdf"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

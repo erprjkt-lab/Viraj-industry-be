@@ -1,0 +1,276 @@
+{
+  "info": {
+    "_postman_id": "b2d7f3a1-9e4c-4f6a-8b1d-material-summary-return-0001",
+    "name": "Material Summary & Return API",
+    "description": "Focused slice: job card Material Summary report plus the full Material Return lifecycle (list by job card, create, reverse/delete). Run \"Auth - Login\" first — it saves {{token}} as a global variable, so this works even with \"No Environment\" selected. Every protected request sends an explicit Authorization header.\n\nMaterial Summary (`GET job-cards/{jobCard}/bom-requirements/material-summary`) reports, per component: required_qty (from BOM), issued_qty, used_qty (derived — NOT a stored column — from ok_qty+rejected_qty logged at the job card's FIRST route step, scaled by required_qty/ordered_qty, since material consumed for rejected pieces is consumed all the same), returned_qty, and pending_used_qty = issued_qty - (used_qty + returned_qty) — the ceiling a new Material Return may not exceed.\n\nMaterial Return enforces TWO caps on returned_qty, whichever is smaller: (1) batch-level — cannot exceed SUM(issued) - SUM(already returned) for that exact batch_no/heat_no, so you can't return against a batch that was never issued, or over-return one batch while under-returning another; (2) component-level — cannot exceed pending_used_qty, so material already consumed in production can't be returned even if some other batch still shows an issued balance. Returns are also rejected outright if the component was never issued at all. A Material Return row can be reversed via DELETE material-returns/{id} — this reverses the stock movement (stock-out again) and decrements returned_qty back down; blocked if the job card is COMPLETED/CLOSED, or if the returned stock has already moved elsewhere (balance check against the original movement qty).\n\nSeeded demo data: job_card_id 39 (JC-0001) already has material issued (see the sibling \"Process Log & Materials API\" collection to issue material first if you're starting from a job card with nothing issued yet).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000", "type": "string" },
+    { "key": "job_card_id", "value": "39", "type": "string", "description": "JC-0001 — already has material issued" },
+    { "key": "component_item_id", "value": "14", "type": "string", "description": "MS Round Bar — component to return against the job card" },
+    { "key": "store_location_id", "value": "1", "type": "string", "description": "WH-01 Main Warehouse" },
+    { "key": "batch_no", "value": "", "type": "string", "description": "Must match a batch this component was actually issued against (leave blank / omit if the component is not batch-tracked — service defaults to GENERAL)" },
+    { "key": "material_return_id", "value": "", "type": "string", "description": "Set after running Material Return - Return Component, to test the DELETE (reverse) endpoint" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Auth - Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login succeeded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.token) {",
+                  "    pm.globals.set('token', body.data.token);",
+                  "    pm.environment.set('token', body.data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"username\": \"admin\",\n    \"password\": \"password\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/login",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "login"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Material Summary",
+      "item": [
+        {
+          "name": "Material Summary - By Job Card (required/issued/used/returned/pending)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/bom-requirements/material-summary",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "bom-requirements", "material-summary"]
+            }
+          },
+          "description": "Per component: required_qty, issued_qty, used_qty, returned_qty, pending_used_qty. pending_used_qty is the max a new Material Return can take against this component (subject also to the per-batch cap)."
+        }
+      ]
+    },
+    {
+      "name": "Material Return",
+      "item": [
+        {
+          "name": "Material Returns - List (by job card)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/material-returns",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "material-returns"]
+            }
+          },
+          "description": "Every material return transaction recorded for this job card — the job-card-wise return ledger."
+        },
+        {
+          "name": "Material Return - Return Component",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.collectionVariables.set('material_return_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"component_item_id\": {{component_item_id}},\n    \"store_location_id\": {{store_location_id}},\n    \"batch_no\": \"{{batch_no}}\",\n    \"returned_qty\": 2\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/material-returns",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "material-returns"]
+            }
+          },
+          "description": "batch_no must match a batch this component was actually issued against. Rejected if returned_qty exceeds EITHER that batch's outstanding issued qty (issued minus already-returned, for that batch_no/heat_no only) OR the component's overall pending_used_qty — whichever cap is smaller."
+        },
+        {
+          "name": "Material Return - Delete (reverse)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Deleted/reversed', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/material-returns/{{material_return_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "material-returns", "{{material_return_id}}"]
+            }
+          },
+          "description": "Reverses the stock movement (stock-out again) and decrements the BOM requirement's returned_qty back down. Blocked if the job card is COMPLETED/CLOSED, or if the returned stock has already moved elsewhere (balance check against the original movement qty)."
+        }
+      ]
+    },
+    {
+      "name": "Guard Rules (expected failures)",
+      "item": [
+        {
+          "name": "[422] Material Return rejects qty exceeding batch's outstanding issued",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"component_item_id\": {{component_item_id}},\n    \"store_location_id\": {{store_location_id}},\n    \"batch_no\": \"{{batch_no}}\",\n    \"returned_qty\": 999999\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/material-returns",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "material-returns"]
+            }
+          },
+          "description": "Cap 1 of 2: returned_qty cannot exceed SUM(issued_qty) - SUM(already returned_qty) for this exact batch_no/heat_no combination, even if other batches of the same component still have balance."
+        },
+        {
+          "name": "[422] Material Return rejects qty exceeding pending_used_qty",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"component_item_id\": {{component_item_id}},\n    \"store_location_id\": {{store_location_id}},\n    \"batch_no\": \"{{batch_no}}\",\n    \"returned_qty\": 999999\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/material-returns",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "material-returns"]
+            }
+          },
+          "description": "Cap 2 of 2: even when the batch itself has enough outstanding qty, returned_qty cannot exceed the component's overall pending_used_qty (issued_qty - used_qty - returned_qty) — material already consumed in production can't be returned. Check Material Summary first to see the current pending_used_qty for this component before running this."
+        },
+        {
+          "name": "[422] Material Return rejects a component that was never issued",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"component_item_id\": 999999,\n    \"store_location_id\": {{store_location_id}},\n    \"returned_qty\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/material-returns",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "material-returns"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

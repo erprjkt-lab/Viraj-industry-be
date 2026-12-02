@@ -1,0 +1,278 @@
+{
+  "info": {
+    "_postman_id": "f2a6c8d1-3b4e-4c9a-9f1d-job-card-0001",
+    "name": "Job Card API",
+    "description": "CRUD endpoints for job_cards (Production Module, Phase 1 — Job Card Core). Run \"Auth - Login\" first — it saves {{token}} as a global variable, so this works even with \"No Environment\" selected. Every protected request sends an explicit Authorization header.\n\nCreating a job card auto-snapshots the item's currently active process route (from item-process-routes) into job_card_routes — if the item has no active route, pass a \"route\" array in the request body to override (used for rework/sample builds). Update and delete are only allowed while the job card is in DRAFT status (0).\n\nSeeded demo data: item_id 7 (Machined Bracket Assembly, FG) has an active route Cutting(45)->Machining(46)->Inspection(48) and a BOM (component 14 MS Round Bar @1.5/unit, component 15 Cutting Oil @0.05/unit). job_card_id 40 (JC-0002) is a fresh DRAFT job card with no material issued yet — use it for the update/delete demos and the Process_Log_And_Materials collection's gate demo. job_card_id 39 (JC-0001) already has material issued and one process log recorded (status IN_PROGRESS), so its own update/delete will correctly 422.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000", "type": "string" },
+    { "key": "item_id", "value": "7", "type": "string", "description": "Machined Bracket Assembly (FG) — has an active route and BOM already defined" },
+    { "key": "output_location_id", "value": "1", "type": "string", "description": "WH-01 Main Warehouse — finished-goods destination location for this job card" },
+    { "key": "job_card_id", "value": "40", "type": "string", "description": "JC-0002, a fresh DRAFT job card (no material issued yet)" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Auth - Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login succeeded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.token) {",
+                  "    pm.globals.set('token', body.data.token);",
+                  "    pm.environment.set('token', body.data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"username\": \"admin\",\n    \"password\": \"password\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/login",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "login"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Job Card",
+      "item": [
+        {
+          "name": "Job Cards - List",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards?per_page=15",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards"],
+              "query": [{ "key": "per_page", "value": "15" }]
+            }
+          }
+        },
+        {
+          "name": "Job Cards - List (filter by item/status)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards?item_id={{item_id}}&status=0",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards"],
+              "query": [
+                { "key": "item_id", "value": "{{item_id}}" },
+                { "key": "status", "value": "0" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Job Cards - Show",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Job Cards - Create (route auto-snapshotted from item)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('job_card_id', body.data.id);",
+                  "    pm.environment.set('job_card_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"job_card_date\": \"{{$isoTimestamp}}\",\n    \"target_date\": \"{{$isoTimestamp}}\",\n    \"item_id\": {{item_id}},\n    \"ordered_qty\": 10,\n    \"output_location_id\": {{output_location_id}}\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards"]
+            }
+          }
+        },
+        {
+          "name": "Job Cards - Create (rework, with route override)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"job_card_date\": \"{{$isoTimestamp}}\",\n    \"target_date\": \"{{$isoTimestamp}}\",\n    \"item_id\": {{item_id}},\n    \"ordered_qty\": 2,\n    \"output_location_id\": {{output_location_id}},\n    \"manufacturing_route\": 2,\n    \"route\": [\n        { \"process_id\": 48 }\n    ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards"]
+            }
+          }
+        },
+        {
+          "name": "Job Cards - Update (while draft)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"ordered_qty\": 25,\n    \"remark\": \"Updated qty\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Job Cards - Delete (while draft)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Job Card - Guard Rules (expected failures)",
+      "item": [
+        {
+          "name": "[422] Create rejects item with no active route and no override",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"job_card_date\": \"{{$isoTimestamp}}\",\n    \"target_date\": \"{{$isoTimestamp}}\",\n    \"item_id\": 999999,\n    \"ordered_qty\": 1,\n    \"output_location_id\": {{output_location_id}}\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards"]
+            }
+          }
+        },
+        {
+          "name": "[422] Update blocked once job card is out of draft",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"ordered_qty\": 99\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

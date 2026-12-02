@@ -1,0 +1,152 @@
+{
+    "info": {
+        "_postman_id": "a1b2c3d4-permission-minimal-0002",
+        "name": "Permission API",
+        "description": "4 APIs:\n1. Sidebar - menus allowed for the logged-in user (filtered by their own permission)\n2. All Menus (tree) - every menu in the system, nested, no filtering - for admin to see the whole structure\n3. Employee Menus - one employee, every menu, showing what that employee currently has on each\n4. Save Permission - give an employee access to a menu\n\nRun Login first - token auto-saves.",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    },
+    "variable": [
+        {
+            "key": "base_url",
+            "value": "http://127.0.0.1:8000",
+            "type": "string"
+        },
+        {
+            "key": "employee_id",
+            "value": "1",
+            "type": "string",
+            "description": "Employee you are checking / giving permission to"
+        },
+        {
+            "key": "menu_id",
+            "value": "38",
+            "type": "string",
+            "description": "Menu you are giving permission for (38 = Purchase Orders on a fresh DB)"
+        }
+    ],
+    "item": [
+        {
+            "name": "Login",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "const body = pm.response.json();",
+                            "if (body && body.data && body.data.token) { pm.globals.set('token', body.data.token); }"
+                        ]
+                    }
+                }
+            ],
+            "request": {
+                "auth": { "type": "noauth" },
+                "method": "POST",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Content-Type", "value": "application/json" }
+                ],
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n    \"username\": \"admin\",\n    \"password\": \"password\"\n}"
+                },
+                "url": {
+                    "raw": "{{base_url}}/api/v1/login",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "login"]
+                },
+                "description": "Login. Token auto-saves, every request below uses it."
+            }
+        },
+        {
+            "name": "1. Sidebar (menus for logged-in user)",
+            "request": {
+                "method": "GET",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/api/v1/menus/sidebar",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "menus", "sidebar"]
+                },
+                "description": "Only shows menus the logged-in user has permission on. Each menu has 'can': {read, write, modify, delete, approve} for that user."
+            }
+        },
+        {
+            "name": "2. All Menus - Tree (every menu, unfiltered)",
+            "request": {
+                "method": "GET",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/api/v1/menus/tree",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "menus", "tree"]
+                },
+                "description": "Full menu list, nested (main menu -> sub menu), EVERY menu regardless of permission. Use this to find a menu's id and available_actions before giving permission."
+            }
+        },
+        {
+            "name": "3. Employee Menus (one employee, all menus + their access)",
+            "request": {
+                "method": "GET",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Authorization", "value": "Bearer {{token}}" }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/api/v1/employees/{{employee_id}}/menus",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "employees", "{{employee_id}}", "menus"]
+                },
+                "description": "Same full menu tree as #2, but for ONE specific employee - each menu shows 'granted_actions' (what this employee already has) next to 'available_actions' (what's possible). This is the screen an admin looks at before deciding what to change."
+            }
+        },
+        {
+            "name": "4. Save Permission (one menu)",
+            "request": {
+                "method": "POST",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Authorization", "value": "Bearer {{token}}" },
+                    { "key": "Content-Type", "value": "application/json" }
+                ],
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n    \"actions\": [\n        \"read\",\n        \"write\"\n    ]\n}"
+                },
+                "url": {
+                    "raw": "{{base_url}}/api/v1/employees/{{employee_id}}/menus/{{menu_id}}/permissions",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "employees", "{{employee_id}}", "menus", "{{menu_id}}", "permissions"]
+                },
+                "description": "Gives {{employee_id}} these exact actions on {{menu_id}} - read/write/modify/delete/approve. Send again with a different list to change it; send [] to remove everything on this menu. Only this one menu is affected."
+            }
+        },
+        {
+            "name": "4b. Save Permission (multiple menus at once)",
+            "request": {
+                "method": "POST",
+                "header": [
+                    { "key": "Accept", "value": "application/json" },
+                    { "key": "Authorization", "value": "Bearer {{token}}" },
+                    { "key": "Content-Type", "value": "application/json" }
+                ],
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n    \"menus\": [\n        {\"menu_id\": 38, \"actions\": [\"read\", \"write\"]},\n        {\"menu_id\": 16, \"actions\": [\"read\"]}\n    ]\n}"
+                },
+                "url": {
+                    "raw": "{{base_url}}/api/v1/employees/{{employee_id}}/menus/permissions",
+                    "host": ["{{base_url}}"],
+                    "path": ["api", "v1", "employees", "{{employee_id}}", "menus", "permissions"]
+                },
+                "description": "Same as #4 but for several menus in one save - add as many {menu_id, actions} entries as needed. All saved together, or none if any entry is bad."
+            }
+        }
+    ]
+}

@@ -1,0 +1,329 @@
+{
+  "info": {
+    "_postman_id": "f1b2c3d4-5e6f-4789-9abc-pendingchg0001",
+    "name": "Pending Changes (New Endpoints)",
+    "description": "Only the endpoints added in the current uncommitted changeset: Company Info, Shop-floor Tag/QR PDFs, Job Card Route PDF, and Purchase Requisition Items listing. Run \"Auth - Login\" first.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000", "type": "string" },
+    { "key": "grn_item_id", "value": "1", "type": "string" },
+    { "key": "job_card_id", "value": "1", "type": "string" },
+    { "key": "movement_id", "value": "1", "type": "string" },
+    { "key": "process_log_id", "value": "1", "type": "string" },
+    { "key": "rejection_id", "value": "1", "type": "string" },
+    { "key": "material_issue_id", "value": "1", "type": "string" },
+    { "key": "challan_item_id", "value": "1", "type": "string" },
+    { "key": "production_receipt_id", "value": "1", "type": "string" },
+    { "key": "inspection_report_id", "value": "1", "type": "string" },
+    { "key": "location_id", "value": "1", "type": "string" },
+    { "key": "item_id", "value": "", "type": "string" },
+    { "key": "purchase_requisition_id", "value": "", "type": "string" },
+    { "key": "department_id", "value": "", "type": "string" },
+    { "key": "status", "value": "", "type": "string" },
+    { "key": "from_date", "value": "", "type": "string" },
+    { "key": "to_date", "value": "", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Auth - Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login succeeded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.token) {",
+                  "    pm.globals.set('token', body.data.token);",
+                  "    pm.environment.set('token', body.data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n    \"username\": \"admin\",\n    \"password\": \"password\"\n}" },
+            "url": {
+              "raw": "{{base_url}}/api/v1/login",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "login"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Company Info",
+      "item": [
+        {
+          "name": "Company Info - Get",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/company-info",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "company-info"]
+            }
+          }
+        },
+        {
+          "name": "Company Info - Update",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "name", "value": "Acme Textiles Pvt Ltd", "type": "text" },
+                { "key": "address_line1", "value": "Plot 12, GIDC", "type": "text" },
+                { "key": "address_line2", "value": "", "type": "text" },
+                { "key": "city", "value": "Surat", "type": "text" },
+                { "key": "state", "value": "Gujarat", "type": "text" },
+                { "key": "pincode", "value": "395001", "type": "text" },
+                { "key": "gstin", "value": "24AAAAA0000A1Z5", "type": "text" },
+                { "key": "pan", "value": "AAAAA0000A", "type": "text" },
+                { "key": "phone", "value": "9999999999", "type": "text" },
+                { "key": "email", "value": "info@acme.com", "type": "text" },
+                { "key": "website", "value": "https://acme.com", "type": "text" },
+                { "key": "logo", "type": "file", "src": [] },
+                { "key": "footer_image", "type": "file", "src": [] }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/company-info",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "company-info"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Shop-floor Tags (QR PDFs)",
+      "item": [
+        {
+          "name": "Tag - GRN Batch",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tags/grn-items/{{grn_item_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tags", "grn-items", "{{grn_item_id}}", "pdf"]
+            }
+          }
+        },
+        {
+          "name": "Tag - Job Card Travel",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tags/job-cards/{{job_card_id}}/travel-pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tags", "job-cards", "{{job_card_id}}", "travel-pdf"]
+            }
+          }
+        },
+        {
+          "name": "Tag - Job Card Movement",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tags/movements/{{movement_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tags", "movements", "{{movement_id}}", "pdf"]
+            }
+          }
+        },
+        {
+          "name": "Tag - Process Log",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tags/process-logs/{{process_log_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tags", "process-logs", "{{process_log_id}}", "pdf"]
+            }
+          }
+        },
+        {
+          "name": "Tag - Rejection",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tags/rejections/{{rejection_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tags", "rejections", "{{rejection_id}}", "pdf"]
+            }
+          }
+        },
+        {
+          "name": "Tag - Material Issue",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tags/material-issues/{{material_issue_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tags", "material-issues", "{{material_issue_id}}", "pdf"]
+            }
+          }
+        },
+        {
+          "name": "Tag - Outsource Item",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tags/outsource-items/{{challan_item_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tags", "outsource-items", "{{challan_item_id}}", "pdf"]
+            }
+          }
+        },
+        {
+          "name": "Tag - FG Stock",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tags/production-receipts/{{production_receipt_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tags", "production-receipts", "{{production_receipt_id}}", "pdf"]
+            }
+          }
+        },
+        {
+          "name": "Tag - Inspection Result",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tags/inspection-reports/{{inspection_report_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tags", "inspection-reports", "{{inspection_report_id}}", "pdf"]
+            }
+          }
+        },
+        {
+          "name": "Tag - Location Bin",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tags/locations/{{location_id}}/pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "tags", "locations", "{{location_id}}", "pdf"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Job Card Route PDF",
+      "item": [
+        {
+          "name": "Job Card - Route PDF",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/pdf" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/route-pdf",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "route-pdf"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Purchase Requisition Items",
+      "item": [
+        {
+          "name": "Purchase Requisition Items - List",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/purchase-requisition-items?per_page=15&item_id={{item_id}}&purchase_requisition_id={{purchase_requisition_id}}&department_id={{department_id}}&status={{status}}&from_date={{from_date}}&to_date={{to_date}}&pending_only=&search=",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "purchase-requisition-items"],
+              "query": [
+                { "key": "per_page", "value": "15" },
+                { "key": "item_id", "value": "{{item_id}}" },
+                { "key": "purchase_requisition_id", "value": "{{purchase_requisition_id}}" },
+                { "key": "department_id", "value": "{{department_id}}" },
+                { "key": "status", "value": "{{status}}" },
+                { "key": "from_date", "value": "{{from_date}}" },
+                { "key": "to_date", "value": "{{to_date}}" },
+                { "key": "pending_only", "value": "" },
+                { "key": "search", "value": "" }
+              ]
+            },
+            "description": "Item-wise flat listing across every Purchase Requisition - each row is a purchase_requisition_items line joined to its requisition header (requisition_number, requisition_date, requisition_status, priority, department_name), item_master, and uoms. pending_only restricts to approved requisitions with pending_qty > 0."
+          }
+        }
+      ]
+    }
+  ]
+}

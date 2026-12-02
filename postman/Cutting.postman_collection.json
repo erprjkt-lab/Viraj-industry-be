@@ -1,0 +1,330 @@
+{
+  "info": {
+    "_postman_id": "f1c8d6e3-9a4b-4f7d-8e2c-cutting-0001",
+    "name": "Cutting API",
+    "description": "cutting_jobs + cutting_logs (Production Module, Phase 7). Run \"Auth - Login\" first — it saves {{token}} as a global variable, so this works even with \"No Environment\" selected. Every protected request sends an explicit Authorization header.\n\nFully separate from the general Materials module by design (not built on job_card_bom_requirements/material_issues) — Cutting has its own two stock legs via StockService: raw material is issued immediately at job creation (TYPE_PRODUCTION_ISSUE), and offcut/scrap + unused material is returned together as one posting at completion (TYPE_PRODUCTION_RETURN). Progress is tracked via cutting_logs (qty_cut accumulates toward the job's cut_qty, cannot exceed issued_qty). At completion, cut_qty + end_piece_qty + returned_qty together cannot exceed issued_qty. Batch/heat tracking is enforced the same way as Materials if raw_item_id is a tracked item.\n\nSeeded demo data: job_card_id 39 (item 7), raw item 14 (MS Round Bar, not tracked), location 1 (WH-01 Main Warehouse, ~470 units of item 14 in stock from earlier phases).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000", "type": "string" },
+    { "key": "job_card_id", "value": "39", "type": "string", "description": "JC-0001, item 7" },
+    { "key": "raw_item_id", "value": "14", "type": "string", "description": "MS Round Bar (RM)" },
+    { "key": "store_location_id", "value": "1", "type": "string", "description": "WH-01 Main Warehouse" },
+    { "key": "operator_id", "value": "1", "type": "string", "description": "employees.id (admin)" },
+    { "key": "cutting_job_id", "value": "15", "type": "string", "description": "IN_PROGRESS, job card 39, 15/20 units cut — ready to demo Complete" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Auth - Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login succeeded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.token) {",
+                  "    pm.globals.set('token', body.data.token);",
+                  "    pm.environment.set('token', body.data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"username\": \"admin\",\n    \"password\": \"password\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/login",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "login"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Cutting Job",
+      "item": [
+        {
+          "name": "Cutting Jobs - List (by job card)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/cutting-jobs",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "cutting-jobs"]
+            }
+          }
+        },
+        {
+          "name": "Cutting Job - Create (issues stock)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) {",
+                  "    pm.globals.set('cutting_job_id', body.data.id);",
+                  "    pm.environment.set('cutting_job_id', body.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"raw_item_id\": {{raw_item_id}},\n    \"store_location_id\": {{store_location_id}},\n    \"issued_qty\": 20\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/cutting-jobs",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "cutting-jobs"]
+            }
+          }
+        },
+        {
+          "name": "Cutting Job - Complete (returns offcut + unused stock)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"end_piece_qty\": 3,\n    \"returned_qty\": 2\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/cutting-jobs/{{cutting_job_id}}/complete",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "cutting-jobs", "{{cutting_job_id}}", "complete"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Cutting Log",
+      "item": [
+        {
+          "name": "Cutting Logs - List (by cutting job)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/cutting-jobs/{{cutting_job_id}}/logs",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "cutting-jobs", "{{cutting_job_id}}", "logs"]
+            }
+          }
+        },
+        {
+          "name": "Cutting Log - Record Progress",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"qty_cut\": 15,\n    \"operator_id\": {{operator_id}}\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/cutting-jobs/{{cutting_job_id}}/logs",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "cutting-jobs", "{{cutting_job_id}}", "logs"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Guard Rules (expected failures)",
+      "item": [
+        {
+          "name": "[422] Create rejects insufficient stock",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"raw_item_id\": {{raw_item_id}},\n    \"store_location_id\": {{store_location_id}},\n    \"issued_qty\": 999999\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/job-cards/{{job_card_id}}/cutting-jobs",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "job-cards", "{{job_card_id}}", "cutting-jobs"]
+            }
+          }
+        },
+        {
+          "name": "[422] Log rejects qty_cut exceeding issued_qty",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"qty_cut\": 999999,\n    \"operator_id\": {{operator_id}}\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/cutting-jobs/{{cutting_job_id}}/logs",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "cutting-jobs", "{{cutting_job_id}}", "logs"]
+            }
+          }
+        },
+        {
+          "name": "[422] Complete rejects over-accounting beyond issued_qty",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"end_piece_qty\": 999999,\n    \"returned_qty\": 999999\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/cutting-jobs/{{cutting_job_id}}/complete",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "cutting-jobs", "{{cutting_job_id}}", "complete"]
+            }
+          }
+        },
+        {
+          "name": "[422] Complete rejects an already-completed job",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected as 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"end_piece_qty\": 1,\n    \"returned_qty\": 0\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/cutting-jobs/{{cutting_job_id}}/complete",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "cutting-jobs", "{{cutting_job_id}}", "complete"]
+            }
+          },
+          "description": "Run \"Cutting Job - Complete\" first, then run this against the same cutting_job_id — completing it twice 422s."
+        }
+      ]
+    }
+  ]
+}
