@@ -5,13 +5,14 @@ namespace App\Http\Controllers\Api\v1;
 use App\Http\Resources\FurnaceLogResource;
 use App\Models\FurnaceLog;
 use App\Services\FurnaceLogService;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 
 class FurnaceLogController extends ApiController
 {
     public function __construct(private FurnaceLogService $furnaceLogService)
     {
-        $this->middleware($this->lookupPermission('read furnace-logs', 'furnace-logs'))->only(['index', 'show', 'heatCount']);
+        $this->middleware($this->lookupPermission('read furnace-logs', 'furnace-logs'))->only(['index', 'show', 'heatCount', 'pdf']);
         $this->middleware('permission:write furnace-logs')->only(['store']);
         $this->middleware('permission:modify furnace-logs')->only(['update']);
         $this->middleware('permission:delete furnace-logs')->only(['destroy', 'destroyItem']);
@@ -71,6 +72,14 @@ class FurnaceLogController extends ApiController
         $this->furnaceLogService->deleteLog($furnaceLog->id);
 
         return $this->success('Furnace log deleted');
+    }
+
+    public function pdf(FurnaceLog $furnaceLog)
+    {
+        $furnaceLog = $this->furnaceLogService->getLogById($furnaceLog->id);
+
+        return Pdf::loadView('pdf.furnace-log', ['furnaceLog' => $furnaceLog])
+            ->download("furnace-log-{$furnaceLog->id}.pdf");
     }
 
     public function destroyItem(FurnaceLog $furnaceLog, int $item)

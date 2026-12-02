@@ -221,6 +221,7 @@ Route::prefix('v1')->group(function () {
         Route::apiResource('furnace-logs', FurnaceLogController::class)
             ->parameters(['furnace-logs' => 'furnaceLog']);
         Route::delete('furnace-logs/{furnaceLog}/items/{item}', [FurnaceLogController::class, 'destroyItem']);
+        Route::get('furnace-logs/{furnaceLog}/pdf', [FurnaceLogController::class, 'pdf']);
 
         // Combined item picker across types in one call (?types=fg,rm,consumable&search=...)
         Route::get('items', [ItemController::class, 'index']);

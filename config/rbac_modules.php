@@ -848,6 +848,7 @@ return [
             'action_overrides' => [
                 'destroyItem' => 'delete',
                 'heatCount' => 'read',
+                'pdf' => 'read',
             ],
         ],
 
