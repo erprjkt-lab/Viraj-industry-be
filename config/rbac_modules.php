@@ -32,6 +32,7 @@ use App\Http\Controllers\Api\v1\JobCardChallanRequestController;
 use App\Http\Controllers\Api\v1\JobCardController;
 use App\Http\Controllers\Api\v1\JobCardMovementController;
 use App\Http\Controllers\Api\v1\JobCardQtyRevisionController;
+use App\Http\Controllers\Api\v1\LabourCostController;
 use App\Http\Controllers\Api\v1\LocationController;
 use App\Http\Controllers\Api\v1\MachineController;
 use App\Http\Controllers\Api\v1\MaintenanceChecklistItemController;
@@ -809,6 +810,16 @@ return [
                 'unmarkReceived' => 'modify',
                 'close' => 'modify',
             ],
+        ],
+
+        'labour-cost-per-kg' => [
+            'label' => 'Labour Cost Per Kg',
+            'icon' => 'activity',
+            'route' => 'labour-cost-per-kg',
+            'parent_key' => 'production',
+            'sequence' => 50,
+            'actions' => ['read', 'write', 'modify', 'delete'],
+            'controllers' => [LabourCostController::class],
         ],
 
         // ── Maintenance ─────────────────────────────────────────────────

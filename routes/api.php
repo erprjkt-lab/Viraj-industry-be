@@ -39,6 +39,7 @@ use App\Http\Controllers\Api\v1\JobCardChallanRequestController;
 use App\Http\Controllers\Api\v1\JobCardController;
 use App\Http\Controllers\Api\v1\JobCardMovementController;
 use App\Http\Controllers\Api\v1\JobCardQtyRevisionController;
+use App\Http\Controllers\Api\v1\LabourCostController;
 use App\Http\Controllers\Api\v1\LocationController;
 use App\Http\Controllers\Api\v1\MachineController;
 use App\Http\Controllers\Api\v1\MachinePlanController;
@@ -203,6 +204,10 @@ Route::prefix('v1')->group(function () {
         // Dies/Blocks master (production tooling)
         Route::apiResource('dies-blocks', DieBlockController::class)
             ->parameters(['dies-blocks' => 'dieBlock']);
+
+        // Labour Cost Per Kg (production costing)
+        Route::apiResource('labour-cost-per-kg', LabourCostController::class)
+            ->parameters(['labour-cost-per-kg' => 'labourCost']);
 
         // Combined item picker across types in one call (?types=fg,rm,consumable&search=...)
         Route::get('items', [ItemController::class, 'index']);
