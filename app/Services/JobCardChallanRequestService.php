@@ -7,6 +7,7 @@ use App\Models\JobCardChallanRequest;
 use App\Repositories\JobCardBomRequirementRepository;
 use App\Repositories\JobCardChallanItemRepository;
 use App\Repositories\JobCardChallanRequestRepository;
+use App\Repositories\JobCardMovementRepository;
 use App\Repositories\ProcessLogRepository;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
@@ -17,7 +18,8 @@ class JobCardChallanRequestService
         protected JobCardChallanRequestRepository $repo,
         protected JobCardChallanItemRepository $itemRepo,
         protected ProcessLogRepository $processLogRepo,
-        protected JobCardBomRequirementRepository $requirementRepo
+        protected JobCardBomRequirementRepository $requirementRepo,
+        protected JobCardMovementRepository $movementRepo
     ) {
     }
 
@@ -50,7 +52,13 @@ class JobCardChallanRequestService
         $loggedAtStep = $isRework ? $logged['rework']['ok'] + $logged['rework']['rejected'] + $logged['rework']['bypassed']
             : $logged['regular']['ok'] + $logged['regular']['rejected'] + $logged['regular']['bypassed'];
         $claimed = $this->getClaimedBalance($jobCard->id, $processId, $isRework);
-        $available = (float) $jobCard->ordered_qty - $loggedAtStep - $claimed;
+        // Rework has no fixed total: like ProcessLogService::assertQty(), cap it at the
+        // rework qty actually accepted at this process, or the vendor's return can
+        // never be logged back in.
+        $ceiling = $isRework
+            ? $this->movementRepo->sumAcceptedForLoggingByBucket($jobCard->id, $processId)['rework']
+            : (float) $jobCard->ordered_qty;
+        $available = $ceiling - $loggedAtStep - $claimed;
 
         if ((float) $data['requested_qty'] > $available + 0.001) {
             $bucketLabel = $isRework ? 'rework' : 'regular';

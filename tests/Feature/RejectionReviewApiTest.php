@@ -574,6 +574,78 @@ class RejectionReviewApiTest extends TestCase
             ->assertJsonPath('errors.inbound_rework_review_id.0', 'Logged quantity exceeds the outstanding balance on this rework review (0).');
     }
 
+    public function test_rework_outsource_request_is_capped_at_accepted_rework_qty_so_the_vendor_return_can_be_logged(): void
+    {
+        $operator = Employee::create([
+            'name' => 'Op',
+            'email' => 'op-' . Str::random(10) . '@example.com',
+            'username' => 'op-' . Str::random(10),
+            'password' => bcrypt('password'),
+        ]);
+        $fg = $this->createItem(ItemMaster::TYPE_FG);
+        $rm = $this->createItem(ItemMaster::TYPE_RM);
+        $cutting = $this->createProcess('CNC1');
+        $machining = $this->createProcess('VMC1');
+        $shift = $this->createShift();
+        $jobCard = $this->createJobCardWithRouteAndMaterial($fg, $rm, [$cutting, $machining]);
+
+        $this->postJson("/api/v1/job-cards/{$jobCard['id']}/process-logs", $this->logPayload($cutting, $operator, ['shift_id' => $shift, 'ok_qty' => 10]))
+            ->assertStatus(201);
+        $this->postJson("/api/v1/job-cards/{$jobCard['id']}/process-logs", $this->logPayload($machining, $operator, [
+            'shift_id' => $shift,
+            'ok_qty' => 5,
+            'rejected_qty' => 5,
+        ]))->assertStatus(201);
+
+        $rejection = $this->getJson("/api/v1/job-cards/{$jobCard['id']}/rejections")->json('data.0');
+        $review = $this->postJson("/api/v1/rejections/{$rejection['id']}/reviews", [
+            'reviewed_qty' => 5,
+            'decision' => 2,
+            'reason_id' => $this->createReason(RejectionReason::TYPE_REWORK),
+            'rework_process_id' => $cutting,
+        ])->assertStatus(201)->json('data');
+        $this->postJson("/api/v1/rejection-reviews/{$review['id']}/approve")->assertStatus(200);
+
+        // Send-back not accepted yet: nothing in the rework pool at CNC1.
+        $this->postJson("/api/v1/job-cards/{$jobCard['id']}/challan-requests", [
+            'process_id' => $cutting,
+            'requested_qty' => 5,
+            'is_rework' => true,
+        ])->assertStatus(422)
+            ->assertJsonPath('errors.requested_qty.0', 'Requested quantity exceeds the pending rework balance at this process (0).');
+
+        $movement = $this->getJson("/api/v1/job-cards/{$jobCard['id']}/movements")->json('data.0');
+        $this->postJson("/api/v1/movements/{$movement['id']}/accept", ['accepted_qty' => 5])->assertStatus(201);
+
+        $challanRequest = $this->postJson("/api/v1/job-cards/{$jobCard['id']}/challan-requests", [
+            'process_id' => $cutting,
+            'requested_qty' => 5,
+            'is_rework' => true,
+        ])->assertStatus(201)->json('data');
+
+        $vendor = PartyMaster::create([
+            'party_code' => 'V-' . Str::random(6),
+            'party_name' => 'Test Vendor',
+            'role' => 'vendor',
+            'status' => 1,
+        ]);
+        $challan = $this->postJson('/api/v1/challans', [
+            'destination_party_id' => $vendor->id,
+            'items' => [
+                ['challan_request_id' => $challanRequest['id'], 'dispatched_qty' => 5, 'rate' => 10],
+            ],
+        ])->assertStatus(201)->json('data');
+
+        $this->postJson("/api/v1/job-cards/{$jobCard['id']}/process-logs", [
+            'process_id' => $cutting,
+            'performed_by_type' => 2,
+            'processor_party_id' => $vendor->id,
+            'inbound_challan_item_id' => $challan['items'][0]['id'],
+            'is_rework' => true,
+            'ok_qty' => 5,
+        ])->assertStatus(201)->assertJsonPath('data.is_rework', true);
+    }
+
     public function test_redo_log_rejects_a_rework_review_that_is_not_yet_approved(): void
     {
         $operator = Employee::create([
