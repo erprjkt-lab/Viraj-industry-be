@@ -39,6 +39,11 @@ class JobCardService
         return $this->repo->findById($id);
     }
 
+    public function cursorJobCards(array $filters)
+    {
+        return $this->repo->cursor($filters);
+    }
+
     public function updateJobCard(int $id, array $data)
     {
         $jobCard = $this->repo->findById($id);

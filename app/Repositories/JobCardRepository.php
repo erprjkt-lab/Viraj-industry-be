@@ -42,7 +42,27 @@ class JobCardRepository
         // IPR/FIR/IIR quality pages list job cards from this endpoint and build
         // their process picker straight from each row's `routes`, so a job card
         // missing that relation breaks clicking into it.
-        $query = $this->model->query()->with(['item', 'party', 'outputLocation', 'currentProcess', 'routes.process']);
+        $query = $this->filteredQuery($filters)->with(['item', 'party', 'outputLocation', 'currentProcess', 'routes.process']);
+
+        return $query->latest()->paginate($perPage);
+    }
+
+    /**
+     * Unbuffered cursor over the same filtered set as findAll(), for
+     * streaming exports (Excel/PDF) without loading the whole result set
+     * into memory.
+     */
+    public function cursor(array $filters)
+    {
+        return $this->filteredQuery($filters)
+            ->with(['item', 'party', 'outputLocation', 'currentProcess'])
+            ->latest()
+            ->cursor();
+    }
+
+    protected function filteredQuery(array $filters)
+    {
+        $query = $this->model->query();
 
         if (isset($filters['status']) && $filters['status'] !== '') {
             $statuses = is_array($filters['status']) ? $filters['status'] : explode(',', (string) $filters['status']);
@@ -73,7 +93,7 @@ class JobCardRepository
             });
         }
 
-        return $query->latest()->paginate($perPage);
+        return $query;
     }
 
     public function update(int $id, array $data)

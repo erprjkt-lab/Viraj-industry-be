@@ -6,15 +6,31 @@ use App\Http\Resources\JobCardResource;
 use App\Models\JobCard;
 use App\Services\JobCardRoutePrintService;
 use App\Services\JobCardService;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class JobCardController extends ApiController
 {
+    private const STATUS_LABELS = [
+        JobCard::STATUS_DRAFT => 'Draft',
+        JobCard::STATUS_IN_PROGRESS => 'In Progress',
+        JobCard::STATUS_ON_HOLD => 'On Hold',
+        JobCard::STATUS_COMPLETED => 'Completed',
+        JobCard::STATUS_CLOSED => 'Closed',
+    ];
+
+    private const ROUTE_LABELS = [
+        JobCard::ROUTE_STANDARD => 'Standard',
+        JobCard::ROUTE_REWORK => 'Rework',
+        JobCard::ROUTE_SAMPLE => 'Sample',
+    ];
+
     public function __construct(
         private JobCardService $jobCardService,
         private JobCardRoutePrintService $jobCardRoutePrintService
     ) {
-        $this->middleware('permission:read job-cards')->only(['index', 'show', 'routePdf']);
+        $this->middleware('permission:read job-cards')->only(['index', 'show', 'routePdf', 'exportExcel', 'exportPdf']);
         $this->middleware('permission:write job-cards')->only(['store']);
         $this->middleware('permission:modify job-cards')->only(['update']);
         $this->middleware('permission:delete job-cards')->only(['destroy']);
@@ -88,5 +104,57 @@ class JobCardController extends ApiController
         $this->jobCardService->deleteJobCard($jobCard->id);
 
         return $this->success('Job card deleted');
+    }
+
+    /**
+     * Streamed CSV export of the job card list — same filters as index(),
+     * walked via an unbuffered cursor so a large filtered set doesn't have
+     * to be held in memory at once.
+     */
+    public function exportExcel(Request $request): StreamedResponse
+    {
+        $filters = $request->only(['status', 'item_id', 'party_id', 'from_date', 'to_date', 'search']);
+
+        $headers = [
+            'job_card_number', 'job_card_date', 'target_date', 'item_name', 'party_name',
+            'ordered_qty', 'output_location', 'status', 'manufacturing_route',
+        ];
+
+        return response()->streamDownload(function () use ($filters, $headers) {
+            $handle = fopen('php://output', 'w');
+            fputcsv($handle, $headers);
+
+            foreach ($this->jobCardService->cursorJobCards($filters) as $jobCard) {
+                fputcsv($handle, [
+                    $jobCard->job_card_number,
+                    $jobCard->job_card_date?->toDateString(),
+                    $jobCard->target_date?->toDateString(),
+                    $jobCard->item?->item_name,
+                    $jobCard->party?->party_name,
+                    (float) $jobCard->ordered_qty,
+                    $jobCard->outputLocation?->name,
+                    self::STATUS_LABELS[$jobCard->status] ?? $jobCard->status,
+                    self::ROUTE_LABELS[$jobCard->manufacturing_route] ?? $jobCard->manufacturing_route,
+                ]);
+            }
+
+            fclose($handle);
+        }, 'job-cards.csv', ['Content-Type' => 'text/csv']);
+    }
+
+    /**
+     * PDF export of the job card list, same filters as index().
+     */
+    public function exportPdf(Request $request)
+    {
+        $filters = $request->only(['status', 'item_id', 'party_id', 'from_date', 'to_date', 'search']);
+
+        $jobCards = $this->jobCardService->cursorJobCards($filters);
+
+        return Pdf::loadView('pdf.job-card-list', [
+            'jobCards' => $jobCards,
+            'statusLabels' => self::STATUS_LABELS,
+            'routeLabels' => self::ROUTE_LABELS,
+        ])->download('job-cards.pdf');
     }
 }

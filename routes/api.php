@@ -263,6 +263,8 @@ Route::prefix('v1')->group(function () {
         // "route" array in the payload for rework/sample builds; editable only in draft)
         Route::apiResource('job-cards', JobCardController::class);
         Route::get('job-cards/{jobCard}/route-pdf', [JobCardController::class, 'routePdf']);
+        Route::get('job-cards/export/excel', [JobCardController::class, 'exportExcel']);
+        Route::get('job-cards/export/pdf', [JobCardController::class, 'exportPdf']);
 
         // Materials: BOM requirements are read-only (created lazily by the first material issue)
         Route::get('job-cards/{jobCard}/bom-requirements', [JobCardBomRequirementController::class, 'index']);
