@@ -170,10 +170,36 @@ class MenuService
         }
 
         $moduleActions = $menu->actions ?? [];
+        $dependentModules = config("rbac_modules.lookup_access.{$menu->module_key}", []);
 
         foreach ($can as $action => $value) {
-            if (in_array($action, $moduleActions, true)) {
-                $can[$action] = $employee->can("{$action} {$menu->module_key}");
+            if (! in_array($action, $moduleActions, true)) {
+                continue;
+            }
+
+            if ($employee->can("{$action} {$menu->module_key}")) {
+                $can[$action] = true;
+
+                continue;
+            }
+
+            // A module reachable only as a read-only lookup for another module
+            // (e.g. item masters looked up from Sales Order forms) should still
+            // show up in the sidebar for employees who only hold that other
+            // module's permissions. Mirrors ApiController::lookupPermission(),
+            // which only grants the read/index/show route this way.
+            if ($action !== 'read') {
+                continue;
+            }
+
+            foreach ($dependentModules as $dependentModule) {
+                foreach (['read', 'write', 'modify'] as $dependentAction) {
+                    if ($employee->can("{$dependentAction} {$dependentModule}")) {
+                        $can[$action] = true;
+
+                        break 2;
+                    }
+                }
             }
         }
 
