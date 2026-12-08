@@ -11,9 +11,7 @@ class AuthService
 {
     public function login(array $credentials): array
     {
-        $identifier = $credentials['email'] ?? $credentials['username'] ?? null;
-        $field = filter_var($identifier, FILTER_VALIDATE_EMAIL) ? 'email' : 'username';
-        $employee = Employee::where($field, $identifier)->first();
+        $employee = Employee::where('email', $credentials['email'])->first();
 
         if (! $employee || ! Hash::check($credentials['password'], $employee->password)) {
             throw ValidationException::withMessages([

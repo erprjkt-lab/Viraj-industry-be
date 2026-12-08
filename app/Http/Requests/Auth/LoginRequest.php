@@ -14,8 +14,7 @@ class LoginRequest extends ApiRequest
     public function rules(): array
     {
         return [
-            'email' => ['required_without:username', 'nullable', 'string', 'max:255'],
-            'username' => ['required_without:email', 'nullable', 'string', 'max:255'],
+            'email' => ['required', 'string', 'max:255'],
             'password' => ['required', 'string', 'min:6'],
         ];
     }

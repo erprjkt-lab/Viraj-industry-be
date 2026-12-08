@@ -6,6 +6,7 @@ use App\Models\Employee;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 
 class EmployeeService
 {
@@ -48,6 +49,10 @@ class EmployeeService
             $data['employee_code'] = 'EMP-' . str_pad((string) (Employee::count() + 1), 4, '0', STR_PAD_LEFT);
         }
 
+        if (empty($data['username'] ?? null)) {
+            $data['username'] = $this->generateUsername($data);
+        }
+
         foreach (['branch', 'department_id', 'designation_id', 'shift_id'] as $field) {
             $data[$field] = $data[$field] ?? 0;
         }
@@ -80,5 +85,22 @@ class EmployeeService
     public function delete(Employee $employee): void
     {
         $employee->delete();
+    }
+
+    private function generateUsername(array $data): string
+    {
+        $source = $data['email'] ?? $data['name'] ?? 'employee';
+        $base = Str::slug(Str::before($source, '@'), '.');
+        $base = $base !== '' ? $base : 'employee';
+
+        $username = $base;
+        $suffix = 1;
+
+        while (Employee::where('username', $username)->exists()) {
+            $username = $base . $suffix;
+            $suffix++;
+        }
+
+        return $username;
     }
 }
