@@ -20,5 +20,7 @@ class DatabaseSeeder extends Seeder
         $this->call(MaterialGradeSeeder::class);
         $this->call(RejectionReasonSeeder::class);
         $this->call(CompanyInfoSeeder::class);
+        $this->call(DepartmentDesignationShiftSeeder::class);
+        $this->call(RolePermissionSeeder::class);
     }
 }
