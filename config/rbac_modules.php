@@ -127,6 +127,7 @@ return [
         ],
         'raw-materials' => [
             'purchase-requisitions', 'purchase-enquiries', 'purchase-orders', 'grn', 'purchase-invoices',
+            'sales-enquiries', 'sales-quotations', 'sales-orders', 'delivery-challans', 'sales-invoices',
             'stock-transfer', 'opening-stock', 'stock-adjustments', 'stock', 'stock-issues', 'stock-requisitions',
             'job-cards', 'item-bom', 'inspection-parameters', 'rejections',
         ],
