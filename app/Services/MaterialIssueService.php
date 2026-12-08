@@ -154,7 +154,7 @@ class MaterialIssueService
             ? (float) $requirement->required_qty / (float) $jobCard->ordered_qty
             : 0.0;
 
-        return $qtyPerUnit * $producedQty;
+        return round($qtyPerUnit * $producedQty, 3);
     }
 
     public function getMaterialIssues(int $jobCardId)
