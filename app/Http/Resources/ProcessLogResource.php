@@ -23,7 +23,7 @@ class ProcessLogResource extends JsonResource
             'operator_name' => $this->whenLoaded('operator', fn () => $this->operator?->employee_name),
             'shift_id' => $this->shift_id,
             'shift_name' => $this->whenLoaded('shift', fn () => $this->shift?->shift_name),
-            'log_date' => $this->log_date?->toDateString(),
+            'log_date' => $this->log_date?->toDateTimeString(),
             'ok_qty' => $this->ok_qty,
             'rejected_qty' => $this->rejected_qty,
             'bypassed_qty' => $this->bypassed_qty,

@@ -71,7 +71,7 @@ class ProcessLogService
             $log = $this->repo->create(array_merge($data, [
                 'job_card_id' => $lockedJobCard->id,
                 'is_rework' => $isRework,
-                'log_date' => $data['log_date'] ?? now()->toDateString(),
+                'log_date' => $data['log_date'] ?? now(),
             ]));
 
             $okQty = (float) ($data['ok_qty'] ?? 0);

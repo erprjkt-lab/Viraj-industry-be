@@ -49,7 +49,7 @@ class ProcessLog extends Model
         'processor_party_id' => 'integer',
         'operator_id' => 'integer',
         'shift_id' => 'integer',
-        'log_date' => 'date',
+        'log_date' => 'datetime',
         'ok_qty' => 'decimal:3',
         'rejected_qty' => 'decimal:3',
         'bypassed_qty' => 'decimal:3',
