@@ -19,9 +19,37 @@ class ItemController extends ApiController
         'packing_material' => ItemMaster::TYPE_PACKING_MATERIAL,
     ];
 
+    private const LOOKUP_MODULES = [
+        'finished-goods', 'raw-materials', 'consumables', 'machines', 'gauge-instruments', 'packing-materials',
+    ];
+
     public function __construct(private ItemService $itemService)
     {
-        $this->middleware('permission:read finished-goods|read raw-materials|read consumables|read machines|read gauge-instruments|read packing-materials')->only(['index']);
+        $this->middleware($this->combinedLookupPermission(self::LOOKUP_MODULES))->only(['index']);
+    }
+
+    /**
+     * Same OR-logic as ApiController::lookupPermission(), but across several
+     * item-master modules at once -- this combined picker can be satisfied by
+     * holding direct read access to any one of them, or by holding
+     * read/write/modify on any module that lists one of them as a dependent
+     * lookup (e.g. Sales Order users looking up Finished Goods/Raw Materials).
+     */
+    private function combinedLookupPermission(array $modules): string
+    {
+        $permissions = [];
+
+        foreach ($modules as $module) {
+            $permissions[] = "read {$module}";
+
+            foreach (config("rbac_modules.lookup_access.{$module}", []) as $dependent) {
+                foreach (['read', 'write', 'modify'] as $action) {
+                    $permissions[] = "{$action} {$dependent}";
+                }
+            }
+        }
+
+        return 'permission:' . implode('|', array_unique($permissions));
     }
 
     /**
