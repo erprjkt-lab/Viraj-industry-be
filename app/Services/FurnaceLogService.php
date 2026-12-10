@@ -16,25 +16,38 @@ class FurnaceLogService
     ) {
     }
 
+    /**
+     * Heats a machine has run on the furnace log sheet. The "since" count
+     * resets each time a maintenance on that machine is finished (completed or
+     * approved), and is per machine -- one furnace's service never touches
+     * another furnace's count.
+     */
     public function getHeatCount(int $furnaceId): array
     {
         $lastMaintenance = MaintenanceLog::where('machine_id', $furnaceId)
-            ->where('status', MaintenanceLog::STATUS_COMPLETED)
+            ->whereIn('status', [MaintenanceLog::STATUS_COMPLETED, MaintenanceLog::STATUS_APPROVED])
             ->whereNotNull('completed_at')
             ->latest('completed_at')
             ->first();
 
         $lifetimeTotal = $this->repo->lifetimeHeatCount($furnaceId);
         $heatsSinceMaintenance = $lastMaintenance
-            ? $this->repo->heatCountSince($furnaceId, $lastMaintenance->completed_at->toDateString())
+            ? $this->repo->heatCountSince($furnaceId, $lastMaintenance->completed_at)
             : $lifetimeTotal;
 
         return [
             'furnace_id' => $furnaceId,
             'lifetime_total' => $lifetimeTotal,
-            'last_maintenance_completed_at' => $lastMaintenance?->completed_at?->toDateString(),
+            'last_maintenance_completed_at' => $lastMaintenance?->completed_at?->toISOString(),
             'heats_since_maintenance' => $heatsSinceMaintenance,
         ];
+    }
+
+    /** Heats since the machine's last finished maintenance -- what a new
+     *  maintenance log snapshots as its heat_count. */
+    public function heatsSinceMaintenance(int $machineId): int
+    {
+        return $this->getHeatCount($machineId)['heats_since_maintenance'];
     }
 
     public function getLogs(int $perPage, ?string $search, ?int $furnaceId, ?string $dateFrom, ?string $dateTo)

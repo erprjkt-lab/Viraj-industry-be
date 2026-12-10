@@ -4,6 +4,7 @@ namespace App\Repositories;
 
 use App\Models\FurnaceLog;
 use App\Models\FurnaceLogItem;
+use Carbon\CarbonInterface;
 
 class FurnaceLogRepository
 {
@@ -64,10 +65,19 @@ class FurnaceLogRepository
         return FurnaceLogItem::whereHas('furnaceLog', fn ($q) => $q->where('furnace_id', $furnaceId))->count();
     }
 
-    public function heatCountSince(int $furnaceId, string $date): int
+    /**
+     * Heats entered after the given moment. A heat is timed by when its row was
+     * saved (created_at), not by the sheet's date: the sheet has no time of its
+     * own, so a date comparison counted that morning's heats as "after" a
+     * service finished that evening. created_at and completed_at are both UTC,
+     * so they compare directly.
+     */
+    // ponytail: a heat back-entered after a service counts as after it; compare
+    // log_date + loading_time (in the factory's timezone) if that starts to matter.
+    public function heatCountSince(int $furnaceId, CarbonInterface $since): int
     {
-        return FurnaceLogItem::whereHas('furnaceLog', fn ($q) => $q->where('furnace_id', $furnaceId)
-            ->whereDate('log_date', '>=', $date))
+        return FurnaceLogItem::where('created_at', '>', $since)
+            ->whereHas('furnaceLog', fn ($q) => $q->where('furnace_id', $furnaceId))
             ->count();
     }
 }

@@ -23,6 +23,7 @@ class MaintenanceLogResource extends JsonResource
             'performed_by_name' => $this->whenLoaded('performedBy', fn () => $this->performedBy?->name),
             'description' => $this->description,
             'measured_value' => $this->measured_value,
+            'heat_count' => $this->heat_count,
             'cost' => $this->cost,
             'status' => $this->status,
             'approved_by' => $this->approved_by,

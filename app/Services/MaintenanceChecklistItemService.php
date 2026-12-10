@@ -16,6 +16,7 @@ class MaintenanceChecklistItemService
     public function __construct(
         protected MaintenanceChecklistItemRepository $repo,
         protected MaintenanceLogRepository $logRepo,
+        protected FurnaceLogService $furnaceLogService,
     ) {
     }
 
@@ -44,6 +45,8 @@ class MaintenanceChecklistItemService
 
             $log = $this->logRepo->create([
                 'machine_id' => $item->schedule->machine_id,
+                // Read before this (already completed) log exists, or it would reset itself to 0.
+                'heat_count' => $this->furnaceLogService->heatsSinceMaintenance((int) $item->schedule->machine_id),
                 'checklist_item_id' => $item->id,
                 'type' => MaintenanceLog::TYPE_PREVENTIVE,
                 'reported_at' => $completedAt,

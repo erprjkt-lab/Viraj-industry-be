@@ -10,8 +10,10 @@ use Illuminate\Validation\ValidationException;
 
 class MaintenanceLogService
 {
-    public function __construct(protected MaintenanceLogRepository $repo)
-    {
+    public function __construct(
+        protected MaintenanceLogRepository $repo,
+        protected FurnaceLogService $furnaceLogService,
+    ) {
     }
 
     public function getLogs(array $filters, int $perPage)
@@ -30,6 +32,7 @@ class MaintenanceLogService
         $data['status'] = MaintenanceLog::STATUS_OPEN;
         $data['reported_at'] = $data['reported_at'] ?? now();
         $data['created_by'] = Auth::id();
+        $data['heat_count'] = $this->furnaceLogService->heatsSinceMaintenance((int) $data['machine_id']);
 
         return $this->repo->create($data);
     }
