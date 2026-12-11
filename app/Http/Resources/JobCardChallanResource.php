@@ -14,6 +14,8 @@ class JobCardChallanResource extends JsonResource
             'challan_date' => $this->challan_date?->toDateString(),
             'destination_party_id' => $this->destination_party_id,
             'destination_party_name' => $this->whenLoaded('destinationParty', fn () => $this->destinationParty?->party_name),
+            'vehicle_no' => $this->vehicle_no,
+            'transport_mode' => $this->transport_mode,
             'status' => $this->status,
             'items' => $this->whenLoaded('items', fn () => JobCardChallanItemResource::collection($this->items)),
         ];

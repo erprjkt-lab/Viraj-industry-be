@@ -40,6 +40,9 @@ class SalesInvoiceService
                 'party_state_code' => $data['party_state_code'] ?? null,
                 'gstin' => $data['gstin'] ?? null,
                 'gst_type' => $data['gst_type'] ?? null,
+                'vehicle_no' => $data['vehicle_no'] ?? null,
+                'transport_mode' => $data['transport_mode'] ?? null,
+                'eway_bill_no' => $data['eway_bill_no'] ?? null,
                 'invoice_date' => $data['invoice_date'],
                 'status' => SalesInvoice::STATUS_DRAFT,
                 'remarks' => $data['remarks'] ?? null,
@@ -51,7 +54,7 @@ class SalesInvoiceService
                 $this->applyDirectLine($invoice, $line);
             }
 
-            $this->rollupTotals($invoice->id);
+            $this->rollupTotals($invoice->id, (float) ($data['round_off'] ?? 0));
 
             return $this->repo->findById($invoice->id);
         });
@@ -72,6 +75,9 @@ class SalesInvoiceService
                 'party_state_code' => $challan->party_state_code,
                 'gstin' => $challan->gstin,
                 'gst_type' => $challan->gst_type,
+                'vehicle_no' => $data['vehicle_no'] ?? null,
+                'transport_mode' => $data['transport_mode'] ?? null,
+                'eway_bill_no' => $data['eway_bill_no'] ?? null,
                 'invoice_date' => $data['invoice_date'] ?? now()->toDateString(),
                 'status' => SalesInvoice::STATUS_DRAFT,
                 'remarks' => $data['remarks'] ?? null,
@@ -92,7 +98,7 @@ class SalesInvoiceService
                 $this->applyChallanLine($invoice, $line);
             }
 
-            $this->rollupTotals($invoice->id);
+            $this->rollupTotals($invoice->id, (float) ($data['round_off'] ?? 0));
 
             return $this->repo->findById($invoice->id);
         });
@@ -143,7 +149,8 @@ class SalesInvoiceService
                     $this->applyItem($invoice, $line);
                 }
 
-                $this->rollupTotals($invoice->id);
+                $roundOff = array_key_exists('round_off', $data) ? (float) $data['round_off'] : (float) $invoice->round_off;
+                $this->rollupTotals($invoice->id, $roundOff);
             }
 
             unset($data['items']);
@@ -368,14 +375,16 @@ class SalesInvoiceService
         }
     }
 
-    protected function rollupTotals(int $invoiceId): void
+    protected function rollupTotals(int $invoiceId, float $roundOff = 0): void
     {
         $items = SalesInvoiceItem::where('sales_invoice_id', $invoiceId)->get();
+        $lineTotal = (float) $items->sum(fn ($i) => (float) $i->line_total);
 
         SalesInvoice::whereKey($invoiceId)->update([
             'taxable_amount' => round($items->sum(fn ($i) => (float) $i->line_total - (float) $i->tax_amount), 4),
             'tax_amount' => round($items->sum(fn ($i) => (float) $i->tax_amount), 4),
-            'net_amount' => round($items->sum(fn ($i) => (float) $i->line_total), 4),
+            'round_off' => round($roundOff, 4),
+            'net_amount' => round($lineTotal + $roundOff, 4),
         ]);
     }
 

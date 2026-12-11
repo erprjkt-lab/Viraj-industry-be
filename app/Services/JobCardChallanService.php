@@ -25,6 +25,8 @@ class JobCardChallanService
             $challan = $this->repo->create([
                 'challan_date' => $data['challan_date'] ?? now()->toDateString(),
                 'destination_party_id' => $data['destination_party_id'],
+                'vehicle_no' => $data['vehicle_no'] ?? null,
+                'transport_mode' => $data['transport_mode'] ?? null,
                 'status' => JobCardChallan::STATUS_OPEN,
             ]);
 
@@ -56,6 +58,7 @@ class JobCardChallanService
                     'is_rework' => (bool) $request->is_rework,
                     'dispatched_qty' => $dispatchQty,
                     'received_qty' => 0,
+                    'weight' => $line['weight'] ?? null,
                     'rate' => $line['rate'] ?? null,
                 ]);
 

@@ -21,6 +21,8 @@ class JobCardChallan extends Model
         'challan_number',
         'challan_date',
         'destination_party_id',
+        'vehicle_no',
+        'transport_mode',
         'status',
     ];
 

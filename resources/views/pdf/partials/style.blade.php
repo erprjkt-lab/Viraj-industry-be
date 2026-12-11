@@ -76,6 +76,12 @@
     table.totals .value { text-align: right; }
     table.totals .grand-total td { border-top: 1.5px solid #1a1a1a; font-weight: bold; font-size: 11px; padding-top: 6px; }
 
+    .amount-words { margin-top: 10px; font-size: 9px; }
+    .amount-words .label { font-weight: bold; text-transform: uppercase; font-size: 8px; color: #666; margin-right: 4px; }
+
+    .bank-details { margin-top: 8px; font-size: 9px; border: 0.75px solid #ddd; padding: 6px 8px; }
+    .bank-details .label { font-weight: bold; text-transform: uppercase; font-size: 8px; color: #666; display: block; margin-bottom: 2px; }
+
     .remarks-box { margin-top: 16px; font-size: 9px; }
     .remarks-box .label { font-weight: bold; text-transform: uppercase; font-size: 8px; color: #666; }
     .remarks-box .value { margin-top: 3px; color: #333; }

@@ -23,6 +23,7 @@ class JobCardChallanItemResource extends JsonResource
             'received_qty' => $this->received_qty,
             'rejected_qty' => $this->rejected_qty,
             'outstanding_qty' => number_format(max((float) $this->dispatched_qty - (float) $this->received_qty - (float) $this->rejected_qty, 0), 3, '.', ''),
+            'weight' => $this->weight,
             'rate' => $this->rate,
             'amount' => $this->rate !== null ? number_format((float) $this->dispatched_qty * (float) $this->rate, 2, '.', '') : null,
         ];

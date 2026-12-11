@@ -47,6 +47,10 @@ class SalesInvoiceController extends ApiController
     {
         $data = $request->validate([
             'invoice_date' => ['nullable', 'date'],
+            'vehicle_no' => ['nullable', 'string', 'max:20'],
+            'transport_mode' => ['nullable', 'string', 'max:50'],
+            'eway_bill_no' => ['nullable', 'string', 'max:30'],
+            'round_off' => ['nullable', 'numeric'],
             'remarks' => ['nullable', 'string'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.delivery_challan_item_id' => ['required', 'integer', 'exists:delivery_challan_items,id'],
@@ -107,6 +111,10 @@ class SalesInvoiceController extends ApiController
             'party_state_code' => ['nullable', 'string', 'max:2'],
             'gstin' => ['nullable', 'string', 'max:20'],
             'gst_type' => ['nullable', 'string'],
+            'vehicle_no' => ['nullable', 'string', 'max:20'],
+            'transport_mode' => ['nullable', 'string', 'max:50'],
+            'eway_bill_no' => ['nullable', 'string', 'max:30'],
+            'round_off' => ['nullable', 'numeric'],
             'invoice_date' => [$presence, 'date'],
             'remarks' => ['nullable', 'string'],
             'items' => [$presence, 'array', 'min:1'],

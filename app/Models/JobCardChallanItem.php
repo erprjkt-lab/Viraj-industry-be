@@ -21,6 +21,7 @@ class JobCardChallanItem extends Model
         'dispatched_qty',
         'received_qty',
         'rejected_qty',
+        'weight',
         'rate',
     ];
 
@@ -33,6 +34,7 @@ class JobCardChallanItem extends Model
         'dispatched_qty' => 'decimal:3',
         'received_qty' => 'decimal:3',
         'rejected_qty' => 'decimal:3',
+        'weight' => 'decimal:3',
         'rate' => 'decimal:2',
     ];
 

@@ -20,7 +20,10 @@
         'docNumber' => $challan->challan_number,
         'docDate' => optional($challan->challan_date)->toFormattedDateString(),
         'status' => $statusLabel,
-        'metaRows' => [],
+        'metaRows' => array_filter([
+            $challan->vehicle_no ? ['Vehicle No.', $challan->vehicle_no] : null,
+            $challan->transport_mode ? ['Transport', $challan->transport_mode] : null,
+        ]),
     ])
 
     @include('pdf.partials.party', [
@@ -34,13 +37,14 @@
         <thead>
             <tr>
                 <th style="width: 4%;">#</th>
-                <th style="width: 12%;">Job Card</th>
-                <th style="width: 27%;">Item</th>
-                <th style="width: 18%;">Process</th>
-                <th style="width: 8%;">Type</th>
-                <th class="text-right" style="width: 11%;">Dispatched Qty</th>
-                <th class="text-right" style="width: 10%;">Received Qty</th>
-                <th class="text-right" style="width: 10%;">Rate</th>
+                <th style="width: 11%;">Job Card</th>
+                <th style="width: 23%;">Item</th>
+                <th style="width: 15%;">Process</th>
+                <th style="width: 7%;">Type</th>
+                <th class="text-right" style="width: 10%;">Dispatched Qty</th>
+                <th class="text-right" style="width: 9%;">Received Qty</th>
+                <th class="text-right" style="width: 10%;">Weight</th>
+                <th class="text-right" style="width: 9%;">Rate</th>
             </tr>
         </thead>
         <tbody>
@@ -56,6 +60,7 @@
                     <td>{{ $item->is_rework ? 'Rework' : 'Regular' }}</td>
                     <td class="text-right">{{ number_format($item->dispatched_qty, 3) }}</td>
                     <td class="text-right">{{ number_format($item->received_qty, 3) }}</td>
+                    <td class="text-right">{{ $item->weight !== null ? number_format($item->weight, 3) : '-' }}</td>
                     <td class="text-right">{{ $item->rate !== null ? number_format($item->rate, 2) : '-' }}</td>
                 </tr>
             @endforeach
@@ -65,15 +70,27 @@
     @php
         $totalDispatched = $challan->items->sum(fn ($i) => (float) $i->dispatched_qty);
         $totalReceived = $challan->items->sum(fn ($i) => (float) $i->received_qty);
+        $totalWeight = $challan->items->sum(fn ($i) => (float) $i->weight);
     @endphp
     <table class="totals">
         <tr>
             <td class="label">Total Dispatched Qty</td>
             <td class="value">{{ number_format($totalDispatched, 3) }}</td>
         </tr>
-        <tr class="grand-total">
+        <tr>
             <td class="label">Total Received Qty</td>
             <td class="value">{{ number_format($totalReceived, 3) }}</td>
+        </tr>
+        <tr class="grand-total">
+            <td class="label">Total Weight</td>
+            <td class="value">{{ number_format($totalWeight, 3) }}</td>
+        </tr>
+    </table>
+
+    <table class="signature-table" style="margin-top: 20px;">
+        <tr>
+            <td>Vehicle No.: {{ $challan->vehicle_no ?: '-' }}</td>
+            <td>Receiver's Signature</td>
         </tr>
     </table>
 

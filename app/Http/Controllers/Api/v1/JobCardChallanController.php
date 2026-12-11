@@ -47,9 +47,12 @@ class JobCardChallanController extends ApiController
         $data = $request->validate([
             'challan_date' => ['nullable', 'date'],
             'destination_party_id' => ['required', 'integer', 'exists:party_master,id'],
+            'vehicle_no' => ['nullable', 'string', 'max:20'],
+            'transport_mode' => ['nullable', 'string', 'max:50'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.challan_request_id' => ['required', 'integer', 'exists:job_card_challan_requests,id'],
             'items.*.dispatched_qty' => ['required', 'numeric', 'gt:0'],
+            'items.*.weight' => ['nullable', 'numeric', 'min:0'],
             'items.*.rate' => ['nullable', 'numeric', 'min:0'],
         ]);
 

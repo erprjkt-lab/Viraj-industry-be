@@ -6,12 +6,20 @@
     @include('pdf.partials.style')
 </head>
 <body>
+    @php
+        $halfTax = round((float) $invoice->tax_amount / 2, 2);
+    @endphp
+
     @include('pdf.partials.header', [
         'docTitle' => 'Tax Invoice',
         'docNumber' => $invoice->invoice_number,
         'docDate' => optional($invoice->invoice_date)->toFormattedDateString(),
         'status' => $invoice->status,
-        'metaRows' => [],
+        'metaRows' => array_filter([
+            $invoice->vehicle_no ? ['Vehicle No.', $invoice->vehicle_no] : null,
+            $invoice->transport_mode ? ['Transport', $invoice->transport_mode] : null,
+            $invoice->eway_bill_no ? ['E-Way Bill No.', $invoice->eway_bill_no] : null,
+        ]),
     ])
 
     @include('pdf.partials.party', [
@@ -25,14 +33,15 @@
         <thead>
             <tr>
                 <th style="width: 4%;">#</th>
-                <th style="width: 26%;">Item</th>
-                <th class="text-right" style="width: 9%;">Qty</th>
-                <th style="width: 7%;">UOM</th>
-                <th class="text-right" style="width: 10%;">Rate</th>
-                <th class="text-right" style="width: 9%;">Discount</th>
-                <th class="text-right" style="width: 8%;">Tax %</th>
-                <th class="text-right" style="width: 10%;">Tax Amt</th>
-                <th class="text-right" style="width: 12%;">Line Total</th>
+                <th style="width: 22%;">Item</th>
+                <th style="width: 9%;">HSN/SAC</th>
+                <th class="text-right" style="width: 8%;">Qty</th>
+                <th style="width: 6%;">UOM</th>
+                <th class="text-right" style="width: 9%;">Rate</th>
+                <th class="text-right" style="width: 8%;">Discount</th>
+                <th class="text-right" style="width: 7%;">Tax %</th>
+                <th class="text-right" style="width: 9%;">Tax Amt</th>
+                <th class="text-right" style="width: 11%;">Line Total</th>
                 <th style="width: 5%;">Ref</th>
             </tr>
         </thead>
@@ -44,6 +53,7 @@
                         {{ $item->item?->item_name }}
                         <div class="stock-breakdown">{{ $item->item?->item_code }}</div>
                     </td>
+                    <td>{{ $item->item?->hsn_code }}</td>
                     <td class="text-right">{{ number_format($item->qty, 2) }}</td>
                     <td>{{ $item->uom?->code }}</td>
                     <td class="text-right">{{ number_format($item->rate, 2) }}</td>
@@ -69,14 +79,36 @@
             <td class="value">{{ number_format($invoice->taxable_amount, 2) }}</td>
         </tr>
         <tr>
-            <td class="label">Tax Amount</td>
-            <td class="value">{{ number_format($invoice->tax_amount, 2) }}</td>
+            <td class="label">CGST</td>
+            <td class="value">{{ number_format($halfTax, 2) }}</td>
+        </tr>
+        <tr>
+            <td class="label">SGST</td>
+            <td class="value">{{ number_format($halfTax, 2) }}</td>
+        </tr>
+        <tr>
+            <td class="label">Round Off</td>
+            <td class="value">{{ number_format($invoice->round_off, 2) }}</td>
         </tr>
         <tr class="grand-total">
-            <td class="label">Net Amount</td>
+            <td class="label">Grand Total</td>
             <td class="value">{{ number_format($invoice->net_amount, 2) }}</td>
         </tr>
     </table>
+
+    <div class="amount-words">
+        <span class="label">Amount in Words:</span> {{ $invoice->amountInWords() }}
+    </div>
+
+    @php($company = \App\Models\CompanyInfo::current())
+    @if($company->bank_name)
+        <div class="bank-details">
+            <div class="label">Bank Details</div>
+            Bank Name: {{ $company->bank_name }} &nbsp;|&nbsp;
+            A/c No.: {{ $company->bank_account_no }} &nbsp;|&nbsp;
+            IFSC: {{ $company->bank_ifsc }}
+        </div>
+    @endif
 
     @include('pdf.partials.footer', ['remarks' => $invoice->remarks])
 </body>
