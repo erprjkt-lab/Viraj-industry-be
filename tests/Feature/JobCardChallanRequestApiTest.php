@@ -115,7 +115,7 @@ class JobCardChallanRequestApiTest extends TestCase
             ->assertJsonPath('data.status', 0);
     }
 
-    public function test_challan_request_at_first_step_is_blocked_without_a_material_issue(): void
+    public function test_challan_request_at_first_step_does_not_require_material_issue(): void
     {
         $heatTreat = $this->createProcess('Heat Treat');
         $jobCard = $this->createJobCardWithRoute([$heatTreat]);
@@ -123,8 +123,7 @@ class JobCardChallanRequestApiTest extends TestCase
         $this->postJson("/api/v1/job-cards/{$jobCard['id']}/challan-requests", [
             'process_id' => $heatTreat,
             'requested_qty' => 9,
-        ])->assertStatus(422)
-            ->assertJsonPath('errors.material.0', 'Material must be issued for this job card before an outsource request can be raised at the first process step.');
+        ])->assertStatus(201);
     }
 
     public function test_challan_request_at_second_step_does_not_require_material_issue(): void

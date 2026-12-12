@@ -7,7 +7,6 @@ use App\Models\JobCardChallan;
 use App\Models\JobCardChallanItem;
 use App\Models\ProcessLog;
 use App\Models\RejectionReview;
-use App\Repositories\JobCardBomRequirementRepository;
 use App\Repositories\JobCardChallanItemRepository;
 use App\Repositories\JobCardMovementRepository;
 use App\Repositories\ProcessLogRepository;
@@ -21,7 +20,6 @@ class ProcessLogService
 {
     public function __construct(
         protected ProcessLogRepository $repo,
-        protected JobCardBomRequirementRepository $requirementRepo,
         protected RejectionRepository $rejectionRepo,
         protected JobCardChallanItemRepository $challanItemRepo,
         protected JobCardChallanService $challanService,
@@ -60,7 +58,6 @@ class ProcessLogService
             || (bool) ($challanItem->is_rework ?? false);
 
         $this->assertQty($jobCard, $data, $isRework);
-        $this->assertMaterialIssuedIfFirstStep($jobCard, $routeStep, $data, $isRework);
         $this->assertReworkReviewIfProvided($jobCard, $data);
 
         return DB::transaction(function () use ($jobCard, $data, $challanItem, $isRework) {
@@ -320,84 +317,6 @@ class ProcessLogService
         }
     }
 
-    protected function assertMaterialIssuedIfFirstStep(JobCard $jobCard, $routeStep, array $data, bool $isRework): void
-    {
-        // Rework redo entries reprocess material already issued (and consumed) on the
-        // original pass — only a fresh regular entry at the first step needs the
-        // material-issued check.
-        if ($isRework) {
-            return;
-        }
-
-        $firstSequenceNo = $jobCard->routes->min('sequence_no');
-
-        if ((int) $routeStep->sequence_no !== (int) $firstSequenceNo) {
-            return;
-        }
-
-        $requirements = $this->requirementRepo->findByJobCard($jobCard->id);
-
-        if ($requirements->isEmpty()) {
-            throw ValidationException::withMessages([
-                'material' => 'Material must be issued for this job card before quantity can be logged at the first process step.',
-            ]);
-        }
-
-        $ordered = (float) $jobCard->ordered_qty;
-
-        if ($ordered <= 0) {
-            return;
-        }
-
-        // Issued material is a finite pool, consumed proportionally (per the BOM
-        // ratio) as qty is logged at the first step. Each log attempt must check
-        // that issued-minus-returned stock still covers everything logged so far
-        // PLUS the qty being logged right now — otherwise either nothing/not
-        // enough was ever issued (pending issue), or a prior log already used up
-        // what was issued (needs a fresh issue before logging further).
-        $incomingQty = (float) ($data['ok_qty'] ?? 0)
-            + (float) ($data['rejected_qty'] ?? 0)
-            + (float) ($data['bypassed_qty'] ?? 0);
-
-        // Only regular logs consumed the issued material pool — rework logs at this
-        // step reprocess the same physical units already accounted for, so including
-        // them here would double-count consumption against the issued balance.
-        $alreadyLoggedBucket = $this->repo->sumByProcessAndBucket($jobCard->id, (int) $data['process_id'])['regular'];
-        $alreadyLoggedQty = $alreadyLoggedBucket['ok'] + $alreadyLoggedBucket['rejected'] + $alreadyLoggedBucket['bypassed'];
-
-        $shortfalls = $requirements
-            ->filter(fn ($r) => (float) $r->required_qty > 0)
-            ->map(function ($requirement) use ($ordered, $alreadyLoggedQty, $incomingQty) {
-                $ratioPerUnit = (float) $requirement->required_qty / $ordered;
-                $available = (float) $requirement->issued_qty - (float) $requirement->returned_qty;
-                $neededForLogged = $ratioPerUnit * $alreadyLoggedQty;
-                $neededTotal = $ratioPerUnit * ($alreadyLoggedQty + $incomingQty);
-
-                return [
-                    'requirement' => $requirement,
-                    'short' => $neededTotal > $available + 0.001,
-                    'alreadyConsumedAll' => $neededForLogged >= $available - 0.001,
-                    'remainingQty' => max(0, ($available - $neededForLogged) / $ratioPerUnit),
-                ];
-            })
-            ->filter(fn ($row) => $row['short']);
-
-        if ($shortfalls->isNotEmpty()) {
-            $details = $shortfalls->map(function ($row) {
-                $name = $row['requirement']->component->name ?? "item #{$row['requirement']->component_item_id}";
-
-                if ($row['alreadyConsumedAll']) {
-                    return "{$name} (issued material already fully consumed by prior logs, issue more)";
-                }
-
-                return "{$name} (pending issue, only " . round($row['remainingQty'], 3) . ' more qty can be logged with current issue)';
-            })->implode(', ');
-
-            throw ValidationException::withMessages([
-                'material' => "Required material issue pending for: {$details}.",
-            ]);
-        }
-    }
 
     protected function assertOutsourcedChallanItem(JobCard $jobCard, array $data): ?JobCardChallanItem
     {

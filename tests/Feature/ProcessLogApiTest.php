@@ -129,7 +129,7 @@ class ProcessLogApiTest extends TestCase
         ]);
     }
 
-    public function test_logging_the_first_step_is_blocked_without_a_material_issue(): void
+    public function test_logging_the_first_step_does_not_require_material_issue(): void
     {
         $fg = $this->createItem(ItemMaster::TYPE_FG);
         $machining = $this->createProcess('Machining');
@@ -142,11 +142,10 @@ class ProcessLogApiTest extends TestCase
             'operator_id' => $this->operator->id,
             'shift_id' => $this->shift->id,
             'ok_qty' => 5,
-        ])->assertStatus(422)
-            ->assertJsonPath(
-                'errors.material.0',
-                'Material must be issued for this job card before quantity can be logged at the first process step.'
-            );
+        ])->assertStatus(201)->assertJsonPath('data.ok_qty', '5.000');
+
+        // No material issue means no raw material stock movement.
+        $this->assertDatabaseMissing('stock_movement', ['trans_id' => $jobCard['id'], 'transaction_type' => \App\Models\StockMovement::TYPE_PRODUCTION_ISSUE]);
     }
 
     public function test_logging_the_first_step_succeeds_after_material_is_issued(): void
