@@ -12,7 +12,7 @@ class FurnaceLogController extends ApiController
 {
     public function __construct(private FurnaceLogService $furnaceLogService)
     {
-        $this->middleware($this->lookupPermission('read furnace-logs', 'furnace-logs'))->only(['index', 'show', 'heatCount', 'pdf']);
+        $this->middleware($this->lookupPermission('read furnace-logs', 'furnace-logs'))->only(['index', 'show', 'heatCount', 'pouringStatus', 'pdf']);
         $this->middleware('permission:write furnace-logs')->only(['store']);
         $this->middleware('permission:modify furnace-logs')->only(['update']);
         $this->middleware('permission:delete furnace-logs')->only(['destroy', 'destroyItem']);
@@ -40,6 +40,15 @@ class FurnaceLogController extends ApiController
         $counts = $this->furnaceLogService->getHeatCount($data['furnace_id']);
 
         return $this->success('Furnace heat count retrieved', $counts);
+    }
+
+    public function pouringStatus(Request $request)
+    {
+        $data = $request->validate([
+            'item_id' => ['required', 'integer', 'exists:item_master,id'],
+        ]);
+
+        return $this->success('Pouring status retrieved', $this->furnaceLogService->getPouringStatus($data['item_id']));
     }
 
     public function show(FurnaceLog $furnaceLog)
@@ -107,6 +116,7 @@ class FurnaceLogController extends ApiController
             'items.*.heat_code' => ['nullable', 'string', 'max:100'],
             'items.*.melting_scrap_pct' => ['nullable', 'numeric'],
             'items.*.melting_foundry_return_pct' => ['nullable', 'numeric'],
+            'items.*.melting_ms_kg' => ['nullable', 'numeric', 'min:0'],
             'items.*.melting_c' => ['nullable', 'numeric'],
             'items.*.melting_si' => ['nullable', 'numeric'],
             'items.*.melting_mn' => ['nullable', 'numeric'],
