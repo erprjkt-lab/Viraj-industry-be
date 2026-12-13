@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\JobCard;
 use App\Repositories\JobCardQtyRevisionRepository;
 use App\Repositories\ProcessLogRepository;
+use App\Repositories\ProductionReceiptRepository;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -13,7 +14,9 @@ class JobCardQtyRevisionService
 {
     public function __construct(
         protected JobCardQtyRevisionRepository $repo,
-        protected ProcessLogRepository $processLogRepo
+        protected ProcessLogRepository $processLogRepo,
+        protected JobCardChallanRequestService $challanRequestService,
+        protected ProductionReceiptRepository $productionReceiptRepo
     ) {
     }
 
@@ -27,7 +30,30 @@ class JobCardQtyRevisionService
             ]);
         }
 
-        return DB::transaction(function () use ($jobCard, $data) {
+        $newQty = (float) $data['new_qty'];
+
+        // Every regular log is capped at ordered_qty, so the new qty can't drop below
+        // what's already started: the most any step has logged or sent out to a vendor.
+        // That covers both done (in store) and still in progress.
+        $started = $jobCard->routes->max(function ($route) use ($jobCard) {
+            $bucket = $this->processLogRepo->sumByProcessAndBucket($jobCard->id, $route->process_id)['regular'];
+
+            return $bucket['ok'] + $bucket['rejected'] + $bucket['bypassed']
+                + $this->challanRequestService->getClaimedBalance($jobCard->id, $route->process_id, false);
+        }) ?? 0;
+
+        if ($newQty + 0.001 < $started) {
+            $done = $this->productionReceiptRepo->sumReceivedForJobCard($jobCard->id);
+            $started = round(max($started, $done), 3);
+            $done = round($done, 3);
+            $inProgress = round($started - $done, 3);
+
+            throw ValidationException::withMessages([
+                'new_qty' => "Quantity must be at least {$started}: {$done} already done and {$inProgress} in progress.",
+            ]);
+        }
+
+        return DB::transaction(function () use ($jobCard, $data, $newQty) {
             $revision = $this->repo->create([
                 'job_card_id' => $jobCard->id,
                 'old_qty' => $jobCard->ordered_qty,
@@ -37,10 +63,15 @@ class JobCardQtyRevisionService
                 'revised_at' => now(),
             ]);
 
-            $jobCard->update([
-                'ordered_qty' => $data['new_qty'],
-                'updated_by' => Auth::id(),
-            ]);
+            $updates = ['ordered_qty' => $data['new_qty'], 'updated_by' => Auth::id()];
+
+            // Reduced down to what's already in store = nothing left to make.
+            if ($jobCard->status === JobCard::STATUS_IN_PROGRESS
+                && $this->productionReceiptRepo->sumReceivedForJobCard($jobCard->id) + 0.001 >= $newQty) {
+                $updates['status'] = JobCard::STATUS_COMPLETED;
+            }
+
+            $jobCard->update($updates);
 
             return $revision;
         });
