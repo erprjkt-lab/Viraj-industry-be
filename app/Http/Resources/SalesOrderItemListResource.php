@@ -34,6 +34,12 @@ class SalesOrderItemListResource extends JsonResource
             'line_total' => $this->line_total,
             'committed_date' => $this->committed_date,
             'item_remark' => $this->item_remark,
+            $this->mergeWhen(isset($this->produced_qty), fn () => [
+                'job_card_qty' => round((float) $this->job_card_qty, 3),
+                'not_started_qty' => round(max((float) $this->qty - (float) $this->job_card_qty, 0), 3),
+                'produced_qty' => round((float) $this->produced_qty, 3),
+                'pending_qty' => round(max((float) $this->qty - (float) $this->produced_qty, 0), 3),
+            ]),
         ];
     }
 }

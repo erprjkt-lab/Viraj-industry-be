@@ -500,6 +500,7 @@ Route::prefix('v1')->group(function () {
 
         // Sales order items, item-wise flat listing across every SO (filters: item_id, sales_order_id, party_id, status, from_date, to_date)
         Route::get('sales-order-items', [SalesOrderItemController::class, 'index']);
+        Route::get('sales-order-items/production-status', [SalesOrderItemController::class, 'productionStatus']);
 
         // Delivery challans (dispatch against one or more confirmed sales orders, partial shipments allowed, or a direct/ad-hoc dispatch)
         Route::apiResource('delivery-challans', DeliveryChallanController::class)->only(['index', 'show']);
