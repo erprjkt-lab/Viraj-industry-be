@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\JobCard;
 use App\Models\JobCardChallanRequest;
-use App\Repositories\JobCardBomRequirementRepository;
 use App\Repositories\JobCardChallanItemRepository;
 use App\Repositories\JobCardChallanRequestRepository;
 use App\Repositories\JobCardMovementRepository;
@@ -18,7 +17,6 @@ class JobCardChallanRequestService
         protected JobCardChallanRequestRepository $repo,
         protected JobCardChallanItemRepository $itemRepo,
         protected ProcessLogRepository $processLogRepo,
-        protected JobCardBomRequirementRepository $requirementRepo,
         protected JobCardMovementRepository $movementRepo
     ) {
     }
@@ -40,8 +38,6 @@ class JobCardChallanRequestService
                 'process_id' => 'This process is not part of the job card route.',
             ]);
         }
-
-        $this->assertMaterialIssuedIfFirstStep($jobCard, $routeStep);
 
         $processId = (int) $data['process_id'];
         $isRework = (bool) ($data['is_rework'] ?? false);
@@ -78,20 +74,6 @@ class JobCardChallanRequestService
         ]);
     }
 
-    protected function assertMaterialIssuedIfFirstStep(JobCard $jobCard, $routeStep): void
-    {
-        $firstSequenceNo = $jobCard->routes->min('sequence_no');
-
-        if ((int) $routeStep->sequence_no !== (int) $firstSequenceNo) {
-            return;
-        }
-
-        if (! $this->requirementRepo->hasAnyIssue($jobCard->id)) {
-            throw ValidationException::withMessages([
-                'material' => 'Material must be issued for this job card before an outsource request can be raised at the first process step.',
-            ]);
-        }
-    }
 
     public function getRequestsForJobCard(int $jobCardId)
     {

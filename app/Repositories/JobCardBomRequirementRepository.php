@@ -25,12 +25,6 @@ class JobCardBomRequirementRepository
     }
 
 
-    public function hasAnyIssue(int $jobCardId): bool
-    {
-        return $this->model->where('job_card_id', $jobCardId)
-            ->whereHas('issues')
-            ->exists();
-    }
 
     public function findOrCreateForComponent(JobCard $jobCard, int $componentItemId, ?int $processId = null): JobCardBomRequirement
     {

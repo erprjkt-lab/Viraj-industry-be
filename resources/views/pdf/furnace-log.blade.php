@@ -22,8 +22,9 @@
             <tr>
                 <th style="width: 3%;">Sr</th>
                 <th style="width: 10%;">Item / Heat</th>
-                <th class="text-right" style="width: 7%;">Scrap %</th>
-                <th class="text-right" style="width: 7%;">Return %</th>
+                <th class="text-right" style="width: 6%;">Scrap %</th>
+                <th class="text-right" style="width: 6%;">Return %</th>
+                <th class="text-right" style="width: 6%;">MS (kg)</th>
                 <th class="text-right" style="width: 5%;">C</th>
                 <th class="text-right" style="width: 5%;">SI</th>
                 <th class="text-right" style="width: 5%;">Mn</th>
@@ -36,7 +37,7 @@
                 <th style="width: 6%;">Load</th>
                 <th style="width: 6%;">Heat</th>
                 <th style="width: 6%;">Pour</th>
-                <th style="width: 10%;">Remarks</th>
+                <th style="width: 8%;">Remarks</th>
             </tr>
         </thead>
         <tbody>
@@ -49,6 +50,7 @@
                     </td>
                     <td class="text-right">{{ $item->melting_scrap_pct }}</td>
                     <td class="text-right">{{ $item->melting_foundry_return_pct }}</td>
+                    <td class="text-right">{{ $item->melting_ms_kg }}</td>
                     <td class="text-right">{{ $item->melting_c }}</td>
                     <td class="text-right">{{ $item->melting_si }}</td>
                     <td class="text-right">{{ $item->melting_mn }}</td>

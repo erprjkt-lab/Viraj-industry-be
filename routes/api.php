@@ -96,6 +96,7 @@ use App\Http\Controllers\Api\v1\SalesInvoiceController;
 use App\Http\Controllers\Api\v1\SalesInvoiceItemController;
 use App\Http\Controllers\Api\v1\SalesOrderController;
 use App\Http\Controllers\Api\v1\SalesOrderItemController;
+use App\Http\Controllers\Api\v1\SalesOrderProductionStatusController;
 use App\Http\Controllers\Api\v1\SalesQuotationController;
 use App\Http\Controllers\Api\v1\ShiftController;
 use App\Http\Controllers\Api\v1\StockAdjustmentController;
@@ -218,6 +219,7 @@ Route::prefix('v1')->group(function () {
 
         // Furnace Log Sheet (production)
         Route::get('furnace-logs/heat-count', [FurnaceLogController::class, 'heatCount']);
+        Route::get('furnace-logs/pouring-status', [FurnaceLogController::class, 'pouringStatus']);
         Route::apiResource('furnace-logs', FurnaceLogController::class)
             ->parameters(['furnace-logs' => 'furnaceLog']);
         Route::delete('furnace-logs/{furnaceLog}/items/{item}', [FurnaceLogController::class, 'destroyItem']);
@@ -499,6 +501,7 @@ Route::prefix('v1')->group(function () {
 
         // Sales order items, item-wise flat listing across every SO (filters: item_id, sales_order_id, party_id, status, from_date, to_date)
         Route::get('sales-order-items', [SalesOrderItemController::class, 'index']);
+        Route::get('sales-order-items/production-status', [SalesOrderProductionStatusController::class, 'index']);
 
         // Delivery challans (dispatch against one or more confirmed sales orders, partial shipments allowed, or a direct/ad-hoc dispatch)
         Route::apiResource('delivery-challans', DeliveryChallanController::class)->only(['index', 'show']);

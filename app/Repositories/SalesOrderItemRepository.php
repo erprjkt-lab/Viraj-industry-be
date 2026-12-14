@@ -3,6 +3,7 @@
 namespace App\Repositories;
 
 use App\Models\SalesOrderItem;
+use Illuminate\Support\Facades\DB;
 
 class SalesOrderItemRepository
 {
@@ -13,7 +14,7 @@ class SalesOrderItemRepository
         $this->model = $model;
     }
 
-    public function findAll(array $filters, int $perPage = 15)
+    public function findAll(array $filters, int $perPage = 15, bool $withProduced = false)
     {
         $query = $this->model->query()
             ->select([
@@ -79,6 +80,25 @@ class SalesOrderItemRepository
                 $q->where('sales_orders.order_number', 'like', "%{$filters['search']}%")
                     ->orWhere('party.party_name', 'like', "%{$filters['search']}%");
             });
+        }
+
+        // Per line, over its linked job cards: finished qty received into store, and qty
+        // put on job cards.
+        if ($withProduced) {
+            $receipts = DB::table('production_receipts')
+                ->whereNull('deleted_at')
+                ->groupBy('job_card_id')
+                ->selectRaw('job_card_id, SUM(received_qty) as qty');
+
+            $lines = DB::table('job_cards')
+                ->leftJoinSub($receipts, 'r', 'r.job_card_id', '=', 'job_cards.id')
+                ->whereNull('job_cards.deleted_at')
+                ->whereNotNull('job_cards.sales_order_line_id')
+                ->groupBy('job_cards.sales_order_line_id')
+                ->selectRaw('job_cards.sales_order_line_id as line_id, SUM(COALESCE(r.qty, 0)) as produced_qty, SUM(job_cards.ordered_qty) as job_card_qty');
+
+            $query->leftJoinSub($lines, 'jc', 'jc.line_id', '=', 'sales_order_items.id')
+                ->selectRaw('COALESCE(jc.produced_qty, 0) as produced_qty, COALESCE(jc.job_card_qty, 0) as job_card_qty');
         }
 
         return $query->latest('sales_order_items.id')->paginate($perPage);

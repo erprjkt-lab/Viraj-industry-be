@@ -17,6 +17,7 @@ class FurnaceLogItemResource extends JsonResource
             'heat_code' => $this->heat_code,
             'melting_scrap_pct' => $this->melting_scrap_pct,
             'melting_foundry_return_pct' => $this->melting_foundry_return_pct,
+            'melting_ms_kg' => $this->melting_ms_kg,
             'melting_c' => $this->melting_c,
             'melting_si' => $this->melting_si,
             'melting_mn' => $this->melting_mn,

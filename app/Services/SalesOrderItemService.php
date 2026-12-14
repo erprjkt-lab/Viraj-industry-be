@@ -14,4 +14,9 @@ class SalesOrderItemService
     {
         return $this->repo->findAll($filters, $perPage);
     }
+
+    public function getProductionStatus(array $filters, int $perPage = 15)
+    {
+        return $this->repo->findAll($filters, $perPage, true);
+    }
 }

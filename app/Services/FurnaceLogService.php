@@ -2,9 +2,12 @@
 
 namespace App\Services;
 
+use App\Models\JobCard;
 use App\Models\MaintenanceLog;
 use App\Repositories\FurnaceLogItemRepository;
 use App\Repositories\FurnaceLogRepository;
+use App\Repositories\JobCardMovementRepository;
+use App\Repositories\ProcessLogRepository;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
@@ -13,7 +16,53 @@ class FurnaceLogService
     public function __construct(
         protected FurnaceLogRepository $repo,
         protected FurnaceLogItemRepository $itemRepo,
+        protected JobCardMovementRepository $movementRepo,
+        protected ProcessLogRepository $processLogRepo,
     ) {
+    }
+
+    // In-progress job cards for this item that still have regular qty waiting at
+    // their "Pouring" step. Total is what was accepted into Pouring (or ordered_qty
+    // when Pouring is the first step); poured is everything already logged there.
+    // ponytail: the step is found by name, add a process flag if names start to vary.
+    public function getPouringStatus(int $itemId): array
+    {
+        $jobCards = JobCard::with('routes.process')
+            ->where('item_id', $itemId)
+            ->where('status', JobCard::STATUS_IN_PROGRESS)
+            ->orderBy('id')
+            ->get();
+
+        return $jobCards->map(function (JobCard $jobCard) {
+            $pouring = $jobCard->routes->first(
+                fn ($step) => strcasecmp(trim((string) $step->process?->process_name), 'pouring') === 0
+            );
+
+            if (! $pouring) {
+                return null;
+            }
+
+            $isFirstStep = (int) $pouring->sequence_no === (int) $jobCard->routes->min('sequence_no');
+            $total = $isFirstStep
+                ? (float) $jobCard->ordered_qty
+                : $this->movementRepo->sumAcceptedForLoggingByBucket($jobCard->id, (int) $pouring->process_id)['regular'];
+
+            $logged = $this->processLogRepo->sumByProcessAndBucket($jobCard->id, (int) $pouring->process_id)['regular'];
+            $poured = $logged['ok'] + $logged['rejected'] + $logged['bypassed'];
+            $pending = round($total - $poured, 3);
+
+            if ($pending <= 0.001) {
+                return null;
+            }
+
+            return [
+                'job_card_id' => $jobCard->id,
+                'job_card_no' => $jobCard->job_card_number,
+                'total_qty' => round($total, 3),
+                'poured_qty' => round($poured, 3),
+                'pending_qty' => $pending,
+            ];
+        })->filter()->values()->all();
     }
 
     /**
@@ -128,6 +177,7 @@ class FurnaceLogService
             'heat_code' => $row['heat_code'] ?? null,
             'melting_scrap_pct' => $row['melting_scrap_pct'] ?? null,
             'melting_foundry_return_pct' => $row['melting_foundry_return_pct'] ?? null,
+            'melting_ms_kg' => $row['melting_ms_kg'] ?? null,
             'melting_c' => $row['melting_c'] ?? null,
             'melting_si' => $row['melting_si'] ?? null,
             'melting_mn' => $row['melting_mn'] ?? null,

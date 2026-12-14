@@ -85,6 +85,7 @@ use App\Http\Controllers\Api\v1\SalesInvoiceController;
 use App\Http\Controllers\Api\v1\SalesInvoiceItemController;
 use App\Http\Controllers\Api\v1\SalesOrderController;
 use App\Http\Controllers\Api\v1\SalesOrderItemController;
+use App\Http\Controllers\Api\v1\SalesOrderProductionStatusController;
 use App\Http\Controllers\Api\v1\SalesQuotationController;
 use App\Http\Controllers\Api\v1\ShiftController;
 use App\Http\Controllers\Api\v1\StockAdjustmentController;
@@ -114,6 +115,7 @@ return [
         'customers' => [
             'sales-enquiries', 'sales-quotations', 'sales-orders',
             'delivery-challans', 'sales-invoices', 'customer-complaints', 'job-cards',
+            'sales-order-production-status',
         ],
         'suppliers' => [
             'purchase-enquiries', 'purchase-orders', 'grn', 'purchase-invoices',
@@ -124,6 +126,7 @@ return [
             'sales-enquiries', 'sales-quotations', 'sales-orders', 'delivery-challans', 'sales-invoices',
             'stock-transfer', 'opening-stock', 'stock-adjustments', 'stock', 'stock-issues', 'stock-requisitions',
             'job-cards', 'job-card-challans', 'item-bom', 'inspection-parameters', 'rejections',
+            'sales-order-production-status',
         ],
         'raw-materials' => [
             'purchase-requisitions', 'purchase-enquiries', 'purchase-orders', 'grn', 'purchase-invoices',
@@ -797,6 +800,16 @@ return [
                 JobCardMovementController::class,
                 JobCardAcceptanceController::class,
             ],
+        ],
+
+        'sales-order-production-status' => [
+            'label' => 'Sales Order Status',
+            'icon' => 'clipboard',
+            'route' => 'sales-order-production-status',
+            'parent_key' => 'production',
+            'sequence' => 35,
+            'actions' => ['read'],
+            'controllers' => [SalesOrderProductionStatusController::class],
         ],
 
         'job-card-challans' => [
