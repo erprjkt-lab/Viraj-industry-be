@@ -10,7 +10,6 @@ use App\Models\Rejection;
 use App\Models\RejectionReason;
 use App\Models\RejectionReview;
 use App\Repositories\JobCardMovementRepository;
-use App\Repositories\ProductionReceiptRepository;
 use App\Repositories\RejectionRepository;
 use App\Repositories\RejectionReviewRepository;
 use Illuminate\Support\Facades\Auth;
@@ -22,8 +21,7 @@ class RejectionReviewService
     public function __construct(
         protected RejectionReviewRepository $repo,
         protected RejectionRepository $rejectionRepo,
-        protected JobCardMovementRepository $movementRepo,
-        protected ProductionReceiptRepository $productionReceiptRepo
+        protected JobCardMovementRepository $movementRepo
     ) {
     }
 
@@ -119,17 +117,6 @@ class RejectionReviewService
             // pending-rejections queue.
             if ($this->rejectionRepo->sumApprovedReviewedQty($rejection->id) >= (float) $rejection->rejected_qty - 0.001) {
                 $rejection->update(['review_status' => Rejection::STATUS_REVIEWED]);
-            }
-
-            // The qty was already fully received into store, but completion was held
-            // back by this job card having an unresolved rejection — now that this was
-            // the last pending one, it can complete.
-            $jobCard = $jobCard ?? JobCard::findOrFail($rejection->job_card_id);
-
-            if ($jobCard->status === JobCard::STATUS_IN_PROGRESS
-                && ! $this->rejectionRepo->hasPendingForJobCard($jobCard->id)
-                && $this->productionReceiptRepo->sumReceivedForJobCard($jobCard->id) + 0.001 >= (float) $jobCard->ordered_qty) {
-                $jobCard->update(['status' => JobCard::STATUS_COMPLETED]);
             }
 
             return $approved;
