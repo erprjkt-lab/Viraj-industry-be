@@ -3,6 +3,7 @@
 namespace App\Repositories;
 
 use App\Models\Rejection;
+use App\Models\RejectionReview;
 
 class RejectionRepository
 {
@@ -100,6 +101,14 @@ class RejectionRepository
     {
         return (float) $this->model->findOrFail($rejectionId)
             ->reviews()
+            ->sum('reviewed_qty');
+    }
+
+    public function sumApprovedReviewedQty(int $rejectionId): float
+    {
+        return (float) $this->model->findOrFail($rejectionId)
+            ->reviews()
+            ->where('status', RejectionReview::STATUS_APPROVED)
             ->sum('reviewed_qty');
     }
 

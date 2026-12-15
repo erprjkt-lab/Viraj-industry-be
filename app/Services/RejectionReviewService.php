@@ -66,15 +66,7 @@ class RejectionReviewService
             $payload['rework_process_id'] = $this->resolveReworkProcess($rejection, $data);
         }
 
-        return DB::transaction(function () use ($rejection, $payload, $reviewedQty, $alreadyReviewed) {
-            $review = $this->repo->create($payload);
-
-            if ($alreadyReviewed + $reviewedQty >= (float) $rejection->rejected_qty - 0.001) {
-                $rejection->update(['review_status' => Rejection::STATUS_REVIEWED]);
-            }
-
-            return $review;
-        });
+        return $this->repo->create($payload);
     }
 
     public function approve(int $id): RejectionReview
@@ -94,8 +86,9 @@ class RejectionReviewService
                 'approved_at' => now(),
             ]);
 
+            $rejection = Rejection::findOrFail($approved->rejection_id);
+
             if ((int) $approved->decision === RejectionReview::DECISION_REWORK) {
-                $rejection = Rejection::findOrFail($approved->rejection_id);
                 $jobCard = JobCard::findOrFail($rejection->job_card_id);
 
                 if (in_array($jobCard->status, [JobCard::STATUS_COMPLETED, JobCard::STATUS_CLOSED], true)) {
@@ -117,6 +110,13 @@ class RejectionReviewService
                     'moved_at' => now(),
                     'moved_by' => Auth::id(),
                 ]);
+            }
+
+            // review_status only flips once this rejection's full qty is covered by
+            // APPROVED reviews — a merely submitted review must not hide it from the
+            // pending-rejections queue.
+            if ($this->rejectionRepo->sumApprovedReviewedQty($rejection->id) >= (float) $rejection->rejected_qty - 0.001) {
+                $rejection->update(['review_status' => Rejection::STATUS_REVIEWED]);
             }
 
             return $approved;
