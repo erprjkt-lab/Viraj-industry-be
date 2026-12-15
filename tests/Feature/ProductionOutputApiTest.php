@@ -235,8 +235,9 @@ class ProductionOutputApiTest extends TestCase
             'machine_id' => $machine->id,
         ])->assertStatus(201)->json('data');
 
+        // Submitted but not yet approved — still awaiting a decision.
         $reviewed = $this->getJson("/api/v1/job-cards/{$jobCard['id']}/rejections")->json('data.0');
-        $this->assertEquals(1, $reviewed['review_status']);
+        $this->assertEquals(0, $reviewed['review_status']);
         $this->assertEquals('0.000', $reviewed['pending_qty']);
 
         $this->postJson("/api/v1/rejections/{$rejection['id']}/reviews", [
@@ -251,5 +252,8 @@ class ProductionOutputApiTest extends TestCase
         $this->postJson("/api/v1/rejection-reviews/{$review['id']}/approve")
             ->assertStatus(200)
             ->assertJsonPath('data.status', 1);
+
+        $approved = $this->getJson("/api/v1/job-cards/{$jobCard['id']}/rejections")->json('data.0');
+        $this->assertEquals(1, $approved['review_status']);
     }
 }
