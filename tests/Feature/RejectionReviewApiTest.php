@@ -159,13 +159,20 @@ class RejectionReviewApiTest extends TestCase
         $machine = $this->createItem(ItemMaster::TYPE_MACHINE);
         $reason = $this->createReason(RejectionReason::TYPE_REJECT);
 
-        $this->postJson("/api/v1/rejections/{$rejection['id']}/reviews", [
+        $review = $this->postJson("/api/v1/rejections/{$rejection['id']}/reviews", [
             'reviewed_qty' => 2,
             'decision' => 1,
             'reason_id' => $reason,
             'origin_type' => 1,
             'machine_id' => $machine->id,
-        ])->assertStatus(201);
+        ])->assertStatus(201)->json('data');
+
+        // Submitted but not yet approved — still awaiting a decision, so it must
+        // stay on the pending-rejections queue.
+        $pendingIdsStillSubmitted = collect($this->getJson('/api/v1/rejections/pending')->json('data'))->pluck('id');
+        $this->assertContains($rejection['id'], $pendingIdsStillSubmitted);
+
+        $this->postJson("/api/v1/rejection-reviews/{$review['id']}/approve")->assertStatus(200);
 
         $pendingIdsAfter = collect($this->getJson('/api/v1/rejections/pending')->json('data'))->pluck('id');
         $this->assertNotContains($rejection['id'], $pendingIdsAfter);
@@ -453,12 +460,21 @@ class RejectionReviewApiTest extends TestCase
             'machine_id' => $machine->id,
         ])->assertStatus(201);
 
-        $fullyReviewed = $this->getJson("/api/v1/job-cards/{$jobCard['id']}/rejections")->json('data.0');
-        $this->assertEquals('0.000', $fullyReviewed['pending_qty']);
-        $this->assertEquals(1, $fullyReviewed['review_status']); // REVIEWED
+        // Both splits submitted (qty fully covered) but neither approved yet —
+        // review_status must stay PENDING until the reviews are actually decided.
+        $fullySubmitted = $this->getJson("/api/v1/job-cards/{$jobCard['id']}/rejections")->json('data.0');
+        $this->assertEquals('0.000', $fullySubmitted['pending_qty']);
+        $this->assertEquals(0, $fullySubmitted['review_status']); // still PENDING, awaiting approval
 
         $reviews = $this->getJson("/api/v1/rejections/{$rejection['id']}/reviews")->json('data');
         $this->assertCount(2, $reviews);
+
+        foreach ($reviews as $review) {
+            $this->postJson("/api/v1/rejection-reviews/{$review['id']}/approve")->assertStatus(200);
+        }
+
+        $fullyReviewed = $this->getJson("/api/v1/job-cards/{$jobCard['id']}/rejections")->json('data.0');
+        $this->assertEquals(1, $fullyReviewed['review_status']); // REVIEWED once approved
     }
 
     public function test_approve_rejects_an_already_approved_review(): void
