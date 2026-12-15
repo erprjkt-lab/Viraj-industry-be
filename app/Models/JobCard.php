@@ -80,4 +80,9 @@ class JobCard extends Model
     {
         return $this->hasMany(JobCardRoute::class);
     }
+
+    public function rejections(): HasMany
+    {
+        return $this->hasMany(Rejection::class);
+    }
 }

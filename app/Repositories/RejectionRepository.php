@@ -33,6 +33,14 @@ class RejectionRepository
             ->get();
     }
 
+    public function hasPendingForJobCard(int $jobCardId): bool
+    {
+        return $this->model
+            ->where('job_card_id', $jobCardId)
+            ->where('review_status', Rejection::STATUS_PENDING)
+            ->exists();
+    }
+
     public function findPending(array $filters = [], int $perPage = 15)
     {
         $query = $this->model->with(['process', 'jobCard.item', 'jobCard.party', 'reviews'])

@@ -6,6 +6,7 @@ use App\Models\JobCard;
 use App\Repositories\JobCardQtyRevisionRepository;
 use App\Repositories\ProcessLogRepository;
 use App\Repositories\ProductionReceiptRepository;
+use App\Repositories\RejectionRepository;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -16,7 +17,8 @@ class JobCardQtyRevisionService
         protected JobCardQtyRevisionRepository $repo,
         protected ProcessLogRepository $processLogRepo,
         protected JobCardChallanRequestService $challanRequestService,
-        protected ProductionReceiptRepository $productionReceiptRepo
+        protected ProductionReceiptRepository $productionReceiptRepo,
+        protected RejectionRepository $rejectionRepo
     ) {
     }
 
@@ -67,7 +69,8 @@ class JobCardQtyRevisionService
 
             // Reduced down to what's already in store = nothing left to make.
             if ($jobCard->status === JobCard::STATUS_IN_PROGRESS
-                && $this->productionReceiptRepo->sumReceivedForJobCard($jobCard->id) + 0.001 >= $newQty) {
+                && $this->productionReceiptRepo->sumReceivedForJobCard($jobCard->id) + 0.001 >= $newQty
+                && ! $this->rejectionRepo->hasPendingForJobCard($jobCard->id)) {
                 $updates['status'] = JobCard::STATUS_COMPLETED;
             }
 

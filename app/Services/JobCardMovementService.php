@@ -8,6 +8,7 @@ use App\Repositories\JobCardAcceptanceRepository;
 use App\Repositories\JobCardMovementRepository;
 use App\Repositories\ProcessLogRepository;
 use App\Repositories\ProductionReceiptRepository;
+use App\Repositories\RejectionRepository;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -19,6 +20,7 @@ class JobCardMovementService
         protected ProcessLogRepository $processLogRepo,
         protected JobCardAcceptanceRepository $acceptanceRepo,
         protected ProductionReceiptRepository $productionReceiptRepo,
+        protected RejectionRepository $rejectionRepo,
         protected StockService $stockService
     ) {
     }
@@ -100,7 +102,8 @@ class JobCardMovementService
                 // what "done" means for a job card; nothing else ever sets this.
                 $totalReceived = $this->productionReceiptRepo->sumReceivedForJobCard($jobCard->id);
 
-                if ($totalReceived + 0.001 >= (float) $jobCard->ordered_qty) {
+                if ($totalReceived + 0.001 >= (float) $jobCard->ordered_qty
+                    && ! $this->rejectionRepo->hasPendingForJobCard($jobCard->id)) {
                     $jobCard->update(['status' => JobCard::STATUS_COMPLETED]);
                 }
             }
