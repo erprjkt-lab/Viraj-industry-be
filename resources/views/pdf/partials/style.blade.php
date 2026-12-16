@@ -116,11 +116,16 @@
     table.classic-items thead th { background: #fff; color: #1a1a1a; font-size: 8.5px; font-weight: bold; text-transform: uppercase; padding: 5px 6px; border: 0.75px solid #1a1a1a; text-align: left; }
     table.classic-items tbody td { font-size: 9px; padding: 5px 6px; border: 0.75px solid #1a1a1a; vertical-align: top; }
 
-    table.classic-gst-summary { margin-top: 8px; width: 55%; }
-    table.classic-gst-summary td, table.classic-gst-summary th { border: 0.75px solid #1a1a1a; font-size: 8.5px; padding: 4px 6px; }
-    table.classic-gst-summary th { background: #f3f3f3; font-weight: bold; text-transform: uppercase; }
+    table.classic-summary-wrap { margin-top: 8px; border: 1.25px solid #1a1a1a; border-collapse: collapse; }
+    table.classic-summary-wrap td { vertical-align: top; padding: 0; }
+    .classic-summary-left { width: 58%; border-right: 1.25px solid #1a1a1a; }
+    .classic-summary-right { width: 42%; }
 
-    table.classic-totals { margin-top: 8px; width: 42%; margin-left: 58%; border: 0.75px solid #1a1a1a; }
+    table.classic-gst-summary { width: 100%; }
+    table.classic-gst-summary td, table.classic-gst-summary th { border-bottom: 0.75px solid #ddd; font-size: 8.5px; padding: 4px 6px; }
+    table.classic-gst-summary th { background: #f3f3f3; font-weight: bold; text-transform: uppercase; border-bottom: 0.75px solid #1a1a1a; }
+
+    table.classic-totals { width: 100%; }
     table.classic-totals td { font-size: 9.5px; padding: 4px 6px; border-bottom: 0.75px solid #ddd; }
     table.classic-totals .label { color: #333; }
     table.classic-totals .value { text-align: right; font-weight: bold; }

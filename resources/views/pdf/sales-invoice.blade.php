@@ -117,45 +117,52 @@
         </tbody>
     </table>
 
-    <table class="classic-gst-summary">
-        <thead>
-            <tr>
-                <th>GST %</th>
-                <th class="text-right">Taxable Amt</th>
-                <th class="text-right">Tax Amt</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach($taxGroups as $rate => $group)
-                <tr>
-                    <td>{{ $rate }}%</td>
-                    <td class="text-right">{{ number_format($group->sum('line_total'), 2) }}</td>
-                    <td class="text-right">{{ number_format($group->sum('tax_amount'), 2) }}</td>
-                </tr>
-            @endforeach
-        </tbody>
-    </table>
-
-    <table class="classic-totals">
+    <table class="classic-summary-wrap">
         <tr>
-            <td class="label">Taxable Amount</td>
-            <td class="value">{{ number_format($invoice->taxable_amount, 2) }}</td>
-        </tr>
-        <tr>
-            <td class="label">CGST</td>
-            <td class="value">{{ number_format($halfTax, 2) }}</td>
-        </tr>
-        <tr>
-            <td class="label">SGST</td>
-            <td class="value">{{ number_format($halfTax, 2) }}</td>
-        </tr>
-        <tr>
-            <td class="label">Round Off</td>
-            <td class="value">{{ number_format($invoice->round_off, 2) }}</td>
-        </tr>
-        <tr class="classic-grand">
-            <td class="label">Grand Total</td>
-            <td class="value">{{ number_format($invoice->net_amount, 2) }}</td>
+            <td class="classic-summary-left">
+                <table class="classic-gst-summary">
+                    <thead>
+                        <tr>
+                            <th>GST %</th>
+                            <th class="text-right">Taxable Amt</th>
+                            <th class="text-right">Tax Amt</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach($taxGroups as $rate => $group)
+                            <tr>
+                                <td>{{ $rate }}%</td>
+                                <td class="text-right">{{ number_format($group->sum('line_total'), 2) }}</td>
+                                <td class="text-right">{{ number_format($group->sum('tax_amount'), 2) }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </td>
+            <td class="classic-summary-right">
+                <table class="classic-totals">
+                    <tr>
+                        <td class="label">Taxable Amount</td>
+                        <td class="value">{{ number_format($invoice->taxable_amount, 2) }}</td>
+                    </tr>
+                    <tr>
+                        <td class="label">CGST</td>
+                        <td class="value">{{ number_format($halfTax, 2) }}</td>
+                    </tr>
+                    <tr>
+                        <td class="label">SGST</td>
+                        <td class="value">{{ number_format($halfTax, 2) }}</td>
+                    </tr>
+                    <tr>
+                        <td class="label">Round Off</td>
+                        <td class="value">{{ number_format($invoice->round_off, 2) }}</td>
+                    </tr>
+                    <tr class="classic-grand">
+                        <td class="label">Grand Total</td>
+                        <td class="value">{{ number_format($invoice->net_amount, 2) }}</td>
+                    </tr>
+                </table>
+            </td>
         </tr>
     </table>
 
