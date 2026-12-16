@@ -19,7 +19,8 @@ class JobCardMovementService
         protected ProcessLogRepository $processLogRepo,
         protected JobCardAcceptanceRepository $acceptanceRepo,
         protected ProductionReceiptRepository $productionReceiptRepo,
-        protected StockService $stockService
+        protected StockService $stockService,
+        protected JobCardCompletionService $completionService
     ) {
     }
 
@@ -94,15 +95,7 @@ class JobCardMovementService
                     'stock_movement_id' => $stockMovementId,
                 ]);
 
-                // Total finished-goods qty received into store (regular + rework
-                // combined — a reworked unit that finally made it to store counts
-                // the same as one that never needed rework) reaching ordered_qty is
-                // what "done" means for a job card; nothing else ever sets this.
-                $totalReceived = $this->productionReceiptRepo->sumReceivedForJobCard($jobCard->id);
-
-                if ($totalReceived + 0.001 >= (float) $jobCard->ordered_qty) {
-                    $jobCard->update(['status' => JobCard::STATUS_COMPLETED]);
-                }
+                $this->completionService->maybeComplete($jobCard);
             }
 
             $movement = $this->repo->create([

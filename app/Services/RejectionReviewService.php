@@ -21,7 +21,8 @@ class RejectionReviewService
     public function __construct(
         protected RejectionReviewRepository $repo,
         protected RejectionRepository $rejectionRepo,
-        protected JobCardMovementRepository $movementRepo
+        protected JobCardMovementRepository $movementRepo,
+        protected JobCardCompletionService $completionService
     ) {
     }
 
@@ -117,6 +118,12 @@ class RejectionReviewService
             // pending-rejections queue.
             if ($this->rejectionRepo->sumApprovedReviewedQty($rejection->id) >= (float) $rejection->rejected_qty - 0.001) {
                 $rejection->update(['review_status' => Rejection::STATUS_REVIEWED]);
+            }
+
+            // An approved Reject decision permanently writes its qty off — that's
+            // now "settled" the same as a store receipt, so re-check completion.
+            if ((int) $approved->decision === RejectionReview::DECISION_REJECT) {
+                $this->completionService->maybeComplete(JobCard::findOrFail($rejection->job_card_id));
             }
 
             return $approved;

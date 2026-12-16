@@ -16,7 +16,8 @@ class JobCardQtyRevisionService
         protected JobCardQtyRevisionRepository $repo,
         protected ProcessLogRepository $processLogRepo,
         protected JobCardChallanRequestService $challanRequestService,
-        protected ProductionReceiptRepository $productionReceiptRepo
+        protected ProductionReceiptRepository $productionReceiptRepo,
+        protected JobCardCompletionService $completionService
     ) {
     }
 
@@ -63,15 +64,11 @@ class JobCardQtyRevisionService
                 'revised_at' => now(),
             ]);
 
-            $updates = ['ordered_qty' => $data['new_qty'], 'updated_by' => Auth::id()];
+            $jobCard->update(['ordered_qty' => $data['new_qty'], 'updated_by' => Auth::id()]);
 
-            // Reduced down to what's already in store = nothing left to make.
-            if ($jobCard->status === JobCard::STATUS_IN_PROGRESS
-                && $this->productionReceiptRepo->sumReceivedForJobCard($jobCard->id) + 0.001 >= $newQty) {
-                $updates['status'] = JobCard::STATUS_COMPLETED;
+            if ($jobCard->status === JobCard::STATUS_IN_PROGRESS) {
+                $this->completionService->maybeComplete($jobCard);
             }
-
-            $jobCard->update($updates);
 
             return $revision;
         });

@@ -112,6 +112,20 @@ class RejectionRepository
             ->sum('reviewed_qty');
     }
 
+    // Qty permanently written off (approved Reject decision) across every
+    // rejection on a job card — this is the only rejection-side qty that
+    // counts as "settled" toward completion. Rework qty is excluded: it
+    // re-enters production and only counts once it comes back as a receipt.
+    public function sumFinalRejectedQtyForJobCard(int $jobCardId): float
+    {
+        return (float) RejectionReview::query()
+            ->join('rejections', 'rejections.id', '=', 'rejection_reviews.rejection_id')
+            ->where('rejections.job_card_id', $jobCardId)
+            ->where('rejection_reviews.decision', RejectionReview::DECISION_REJECT)
+            ->where('rejection_reviews.status', RejectionReview::STATUS_APPROVED)
+            ->sum('rejection_reviews.reviewed_qty');
+    }
+
     public function update(int $id, array $data): Rejection
     {
         $rejection = $this->findById($id);
