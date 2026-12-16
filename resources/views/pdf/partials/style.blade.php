@@ -106,8 +106,9 @@
     .classic-doc-kind { text-align: left; font-size: 9px; font-weight: bold; text-transform: uppercase; color: #555; }
     .classic-copy-label { text-align: right; font-size: 9px; font-style: italic; color: #555; }
 
-    .classic-meta-table { border-collapse: collapse; }
-    .classic-meta-table td { border: 0.75px solid #1a1a1a; font-size: 9px; padding: 4px 6px; }
+    .classic-meta-table { border-collapse: collapse; border: 1.25px solid #1a1a1a; }
+    .classic-meta-table td { font-size: 9px; padding: 3px 8px; }
+    .classic-meta-table .ms-cell { border-right: 1.25px solid #1a1a1a; vertical-align: top; padding: 6px 8px; }
     .classic-meta-table .label { color: #444; width: 32%; }
     .classic-meta-table .value { font-weight: bold; }
 
