@@ -17,14 +17,25 @@
 <head>
 <meta charset="utf-8">
 <style>
-    @page { margin: 6mm; size: 90mm 56mm; }
-    body { margin: 0; font-family: Arial, "Helvetica Neue", "DejaVu Sans", sans-serif; color: #1c1c1c; }
+    {{-- The label stock is physically 90x56mm — that can't change. dompdf's
+    page-break calculation for this layout is sensitive right at that
+    boundary (a few mm of slack that "should" fit can still spill onto a
+    blank second page), so every block below is kept deliberately tight
+    rather than sized to exactly fill the page. --}}
+    @page { margin: 2mm; size: 90mm 56mm; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+        font-family: Arial, "Helvetica Neue", "DejaVu Sans", sans-serif;
+        color: #1c1c1c;
+        line-height: 1;
+    }
 
     .tag {
         position: relative;
         width: 100%;
         border: 1px solid #1c1c1c;
-        padding: 10px 10px 7px 14px;
+        padding: 5px 6px 4px 8px;
     }
     .stripe {
         position: absolute; left: 0; top: 0; bottom: 0; width: 4px;
@@ -33,35 +44,35 @@
     .top-row { width: 100%; }
     .co {
         font-family: "Georgia", "Times New Roman", "DejaVu Serif", serif;
-        font-size: 9px; font-style: italic; color: #5c5850;
+        font-size: 8.5px; font-style: italic; color: #5c5850;
     }
     .kind {
-        font-size: 8px; font-weight: bold; letter-spacing: 0.5px; text-transform: uppercase; color: #fff;
-        background: {{ $stripeColor }}; padding: 2px 6px; border-radius: 2px;
+        font-size: 7.5px; font-weight: bold; letter-spacing: 0.5px; text-transform: uppercase; color: #fff;
+        background: {{ $stripeColor }}; padding: 1.5px 5px; border-radius: 2px;
     }
-    .title { font-size: 12.5px; font-weight: bold; margin-top: 5px; }
-    .sub { font-size: 7.5px; color: #8a8575; text-transform: uppercase; letter-spacing: 0.3px; margin-top: 1px; }
+    .title { font-size: 11.5px; font-weight: bold; margin-top: 2px; }
+    .sub { font-size: 7px; color: #8a8575; text-transform: uppercase; letter-spacing: 0.3px; margin-top: 1px; }
 
-    .fields { width: 100%; margin-top: 8px; }
-    .fields td { width: 50%; padding: 3px 6px 3px 0; vertical-align: top; }
-    .f-k { font-size: 6.3px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.4px; color: #a39b8a; }
-    .f-v { font-size: 10px; font-weight: bold; margin-top: 1px; }
+    .fields { width: 100%; margin-top: 3px; }
+    .fields td { width: 50%; padding: 1px 6px 1px 0; vertical-align: top; }
+    .f-k { font-size: 6px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.4px; color: #a39b8a; }
+    .f-v { font-size: 9px; font-weight: bold; }
 
-    .perf { margin-top: 7px; border-top: 1px solid #e3ded0; padding-top: 6px; }
+    .perf { margin-top: 3px; border-top: 1px solid #e3ded0; padding-top: 3px; }
     .perf-pill {
-        font-size: 6.8px; font-weight: bold; letter-spacing: 0.3px; text-transform: uppercase;
-        color: #fff; padding: 2.5px 6px; border-radius: 2px;
+        font-size: 6.5px; font-weight: bold; letter-spacing: 0.3px; text-transform: uppercase;
+        color: #fff; padding: 2px 5px; border-radius: 2px;
     }
     .perf-pill.inhouse { background: #1f3a5f; }
     .perf-pill.outsource { background: #9c5a2e; }
-    .perf-name { font-size: 9px; font-weight: bold; }
-    .perf-role { font-weight: normal; color: #8a8575; font-size: 7.4px; text-transform: uppercase; }
+    .perf-name { font-size: 8.5px; font-weight: bold; }
+    .perf-role { font-weight: normal; color: #8a8575; font-size: 7px; text-transform: uppercase; }
 
-    .bottom-row { width: 100%; margin-top: 7px; }
-    .doc-no { font-size: 6.6px; color: #a39b8a; }
+    .bottom-row { width: 100%; margin-top: 3px; }
+    .doc-no { font-size: 6.3px; color: #a39b8a; }
     .status-stamp {
-        font-size: 8px; font-weight: bold; letter-spacing: 0.3px; text-transform: uppercase;
-        padding: 2px 6px; border-radius: 2px; border: 1.2px solid;
+        font-size: 7.5px; font-weight: bold; letter-spacing: 0.3px; text-transform: uppercase;
+        padding: 1.5px 5px; border-radius: 2px; border: 1.2px solid;
     }
     .status-stamp.ok { color: #2f6b4f; border-color: #2f6b4f; }
     .status-stamp.warn { color: #9c5a2e; border-color: #9c5a2e; }
@@ -113,7 +124,7 @@
                 @endif
             </td>
             <td style="width: 1%; text-align: right; vertical-align: bottom;">
-                <img src="{{ $qrDataUri }}" width="38" height="38">
+                <img src="{{ $qrDataUri }}" width="34" height="34" style="display: block;">
             </td>
         </tr></table>
     </div>
