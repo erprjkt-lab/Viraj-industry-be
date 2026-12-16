@@ -7,93 +7,124 @@
 </head>
 <body>
     @php
-        $statusLabel = match ((int) $challan->status) {
-            \App\Models\JobCardChallan::STATUS_OPEN => 'Open',
-            \App\Models\JobCardChallan::STATUS_RECEIVED => 'Received',
-            \App\Models\JobCardChallan::STATUS_CLOSED => 'Closed',
-            default => '—',
-        };
+        $company = \App\Models\CompanyInfo::current();
+        $party = $challan->destinationParty;
+        $totalDispatched = $challan->items->sum(fn ($i) => (float) $i->dispatched_qty);
+        $totalReceived = $challan->items->sum(fn ($i) => (float) $i->received_qty);
+        $totalWeight = $challan->items->sum(fn ($i) => (float) $i->weight);
     @endphp
 
-    @include('pdf.partials.header', [
-        'docTitle' => 'Outsource Challan',
-        'docNumber' => $challan->challan_number,
-        'docDate' => optional($challan->challan_date)->toFormattedDateString(),
-        'status' => $statusLabel,
-        'metaRows' => array_filter([
-            $challan->vehicle_no ? ['Vehicle No.', $challan->vehicle_no] : null,
-            $challan->transport_mode ? ['Transport', $challan->transport_mode] : null,
-        ]),
-    ])
+    <table>
+        <tr>
+            <td style="width: 54px; vertical-align: top; padding: 0;">
+                @if($company->logoUrl())
+                    <img src="{{ $company->logoUrl() }}" class="classic-logo">
+                @endif
+            </td>
+            <td class="slip-title-block" style="vertical-align: top; padding: 0;">
+                <div class="slip-company-name">{{ $company->name }}</div>
+                <div class="slip-company-sub">OUTSOURCE CHALLAN</div>
+            </td>
+            <td style="width: 150px; vertical-align: top; padding: 0; text-align: right;">
+                @if($company->gstin)
+                    <div style="font-size: 9px; font-weight: bold;">GSTIN : {{ $company->gstin }}</div>
+                @endif
+            </td>
+        </tr>
+    </table>
+    <div class="slip-company-meta" style="text-align: center;">
+        {{ $company->address_line1 }}@if($company->address_line2), {{ $company->address_line2 }}@endif
+        @if($company->phone)
+            <br>Mob.: {{ $company->phone }}
+        @endif
+    </div>
+    <hr class="classic-rule">
 
-    @include('pdf.partials.party', [
-        'party' => $challan->destinationParty,
-        'gstin' => $challan->destinationParty?->gst_number,
-        'stateCode' => null,
-        'gstType' => $challan->destinationParty?->gst_type,
-    ])
+    <table class="slip-meta-table">
+        <tr>
+            <td class="slip-ms-cell">
+                <div class="slip-ms-label">M/s.</div>
+                <div class="slip-ms-value">{{ $party->party_name ?? '-' }}</div>
+            </td>
+            <td class="slip-no-date-cell">
+                <table>
+                    <tr>
+                        <td class="label">No. :</td>
+                        <td class="value">{{ $challan->challan_number }}</td>
+                    </tr>
+                    <tr>
+                        <td class="label">Date :</td>
+                        <td class="value">{{ optional($challan->challan_date)->format('d-m-y') }}</td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
 
-    <table class="items">
+    <table class="slip-items">
         <thead>
             <tr>
-                <th style="width: 4%;">#</th>
-                <th style="width: 11%;">Job Card</th>
-                <th style="width: 23%;">Item</th>
-                <th style="width: 15%;">Process</th>
-                <th style="width: 7%;">Type</th>
-                <th class="text-right" style="width: 10%;">Dispatched Qty</th>
-                <th class="text-right" style="width: 9%;">Received Qty</th>
-                <th class="text-right" style="width: 10%;">Weight</th>
-                <th class="text-right" style="width: 9%;">Rate</th>
+                <th class="slip-no-col">NO.</th>
+                <th class="slip-particulars-col">PARTICULARS</th>
+                <th class="slip-weight-col">WEIGHT</th>
             </tr>
         </thead>
         <tbody>
             @foreach($challan->items as $index => $item)
                 <tr>
-                    <td>{{ $index + 1 }}</td>
-                    <td>{{ $item->jobCard?->job_card_number }}</td>
-                    <td>
+                    <td class="slip-no-col">{{ $index + 1 }}</td>
+                    <td class="slip-particulars-col">
                         {{ $item->jobCard?->item?->item_name }}
-                        <div class="stock-breakdown">{{ $item->jobCard?->item?->item_code }}</div>
+                        @if($item->jobCard?->item?->item_code)
+                            <div class="stock-breakdown">{{ $item->jobCard?->item?->item_code }}</div>
+                        @endif
+                        <div class="stock-breakdown">
+                            {{ $item->jobCard?->job_card_number }}
+                            @if($item->process?->process_name)
+                                &nbsp;|&nbsp;{{ $item->process?->process_name }}
+                            @endif
+                            {{ $item->is_rework ? ' (Rework)' : '' }}
+                        </div>
+                        <div class="stock-breakdown">
+                            Dispatched: {{ number_format($item->dispatched_qty, 3) }}
+                            &nbsp;|&nbsp;Received: {{ number_format($item->received_qty, 3) }}
+                            Pcs
+                        </div>
                     </td>
-                    <td>{{ $item->process?->process_name }}</td>
-                    <td>{{ $item->is_rework ? 'Rework' : 'Regular' }}</td>
-                    <td class="text-right">{{ number_format($item->dispatched_qty, 3) }}</td>
-                    <td class="text-right">{{ number_format($item->received_qty, 3) }}</td>
-                    <td class="text-right">{{ $item->weight !== null ? number_format($item->weight, 3) : '-' }}</td>
-                    <td class="text-right">{{ $item->rate !== null ? number_format($item->rate, 2) : '-' }}</td>
+                    <td class="slip-weight-col">{{ $item->weight !== null ? number_format($item->weight, 3) : '-' }}</td>
                 </tr>
             @endforeach
+            @for($i = $challan->items->count(); $i < 3; $i++)
+                <tr>
+                    <td class="slip-no-col">&nbsp;</td>
+                    <td class="slip-particulars-col">&nbsp;</td>
+                    <td class="slip-weight-col">&nbsp;</td>
+                </tr>
+            @endfor
+            <tr class="slip-total-row">
+                <td class="slip-no-col"></td>
+                <td class="slip-particulars-col text-right">Total Weight</td>
+                <td class="slip-weight-col">{{ number_format($totalWeight, 3) }}</td>
+            </tr>
         </tbody>
     </table>
 
-    @php
-        $totalDispatched = $challan->items->sum(fn ($i) => (float) $i->dispatched_qty);
-        $totalReceived = $challan->items->sum(fn ($i) => (float) $i->received_qty);
-        $totalWeight = $challan->items->sum(fn ($i) => (float) $i->weight);
-    @endphp
-    <table class="totals">
+    <table class="slip-footer-table">
         <tr>
-            <td class="label">Total Dispatched Qty</td>
-            <td class="value">{{ number_format($totalDispatched, 3) }}</td>
-        </tr>
-        <tr>
-            <td class="label">Total Received Qty</td>
-            <td class="value">{{ number_format($totalReceived, 3) }}</td>
-        </tr>
-        <tr class="grand-total">
-            <td class="label">Total Weight</td>
-            <td class="value">{{ number_format($totalWeight, 3) }}</td>
+            <td class="slip-footer-left">
+                <div>Vehicle No. : {{ $challan->vehicle_no ?: '' }}</div>
+                <div>Customer Name : {{ $party->party_name ?? '' }}</div>
+                <div>Customer Mo. : {{ $party->mobile ?? '' }}</div>
+                <div>Receiver's Signature :</div>
+            </td>
+            <td class="slip-footer-right">
+                For, {{ $company->name }}
+                <br><br><br>
+                (Authorised Signatory)
+            </td>
         </tr>
     </table>
 
-    <table class="signature-table" style="margin-top: 20px;">
-        <tr>
-            <td>Vehicle No.: {{ $challan->vehicle_no ?: '-' }}</td>
-            <td>Receiver's Signature</td>
-        </tr>
-    </table>
-
-    @include('pdf.partials.footer', ['remarks' => null])
+    <div class="footer-note">This is a system-generated document.</div>
 </body>
 </html>

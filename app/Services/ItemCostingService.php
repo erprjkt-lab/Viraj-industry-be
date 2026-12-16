@@ -35,13 +35,19 @@ class ItemCostingService
             $costing = $this->repo->create($data);
 
             foreach ($rows as $index => $row) {
+                $formulaType = $row['formula_type'] ?? 'standard';
+                $batch = $row['batch'] ?? $costing->batch;
+                $rate2 = $row['rate2'] ?? 0;
+
                 $this->itemRepo->create([
                     'costing_id' => $costing->id,
                     'material_name' => $row['material_name'],
+                    'formula_type' => $formulaType,
                     'rate' => $row['rate'],
-                    'batch' => $row['batch'] ?? $costing->batch,
+                    'rate2' => $rate2,
+                    'batch' => $batch,
                     'use_material' => $row['use_material'],
-                    'costing' => $this->calculateRowCosting($row['rate'], $row['use_material'], $row['batch'] ?? $costing->batch),
+                    'costing' => $this->calculateRowCosting($formulaType, $row['rate'], $rate2, $row['use_material'], $batch),
                     'sequence_no' => $row['sequence_no'] ?? $index,
                     'created_by' => Auth::id(),
                 ]);
@@ -64,14 +70,18 @@ class ItemCostingService
 
             if ($rows !== null) {
                 foreach ($rows as $index => $row) {
+                    $formulaType = $row['formula_type'] ?? 'standard';
                     $batch = $row['batch'] ?? $costing->batch;
+                    $rate2 = $row['rate2'] ?? 0;
                     $payload = [
                         'costing_id' => $id,
                         'material_name' => $row['material_name'],
+                        'formula_type' => $formulaType,
                         'rate' => $row['rate'],
+                        'rate2' => $rate2,
                         'batch' => $batch,
                         'use_material' => $row['use_material'],
-                        'costing' => $this->calculateRowCosting($row['rate'], $row['use_material'], $batch),
+                        'costing' => $this->calculateRowCosting($formulaType, $row['rate'], $rate2, $row['use_material'], $batch),
                         'sequence_no' => $row['sequence_no'] ?? $index,
                     ];
 
@@ -106,13 +116,32 @@ class ItemCostingService
         });
     }
 
-    private function calculateRowCosting($rate, $useMaterial, $batch): float
+    /**
+     * Mirrors the material costing sheet (e.g. PLATE D-2610/6050):
+     * - standard: generic material rows (LIGHT, CARBON, SILICON, MANGENSE, ANOCLEAN, SLAG,
+     *   BANTONITTE, LUSTER, ...) -> rate * use_material / batch
+     * - manual: flat entered rows (SCRAP/IRON CHIPS, LABOUR, CLEAN COST, TRANSPORT,
+     *   OFFICE CHARGE, AMINE GAS, GRINDER, COLD CORE, ...) -> rate as-is
+     * - scrap_burn: SCRAP BURN row -> (rate * use_material / batch) - rate2, where rate2 is
+     *   the scrap row's base rate
+     * - runner: RUNNER row -> (rate * rate2) / 12.6, where rate2 is the LIGHT row's costing
+     * - casting_price: CASTING PRICE row -> ((rate * use_material / batch) * rate2) / 8.96
+     */
+    private function calculateRowCosting(string $formulaType, $rate, $rate2, $useMaterial, $batch): float
     {
-        if (empty($batch) || (float) $batch == 0.0) {
-            return 0.0;
-        }
+        $rate = (float) $rate;
+        $rate2 = (float) $rate2;
+        $useMaterial = (float) $useMaterial;
+        $batch = (float) $batch;
+        $hasBatch = $batch != 0.0;
 
-        return round(((float) $rate) * ((float) $useMaterial) / ((float) $batch), 6);
+        return match ($formulaType) {
+            'manual' => round($rate, 6),
+            'scrap_burn' => $hasBatch ? round(($rate * $useMaterial / $batch) - $rate2, 6) : round(-$rate2, 6),
+            'runner' => round(($rate * $rate2) / 12.6, 6),
+            'casting_price' => $hasBatch ? round((($rate * $useMaterial / $batch) * $rate2) / 8.96, 6) : 0.0,
+            default => $hasBatch ? round($rate * $useMaterial / $batch, 6) : 0.0,
+        };
     }
 
     private function recalculateTotals(int $costingId): void
