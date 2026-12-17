@@ -12,8 +12,8 @@
         <td>Prepared By</td>
         <td>Checked By</td>
         <td>
-            @if($company->footerImageUrl())
-                <img src="{{ $company->footerImageUrl() }}" class="footer-signature-image"><br>
+            @if($company->footerImageDataUri())
+                <img src="{{ $company->footerImageDataUri() }}" class="footer-signature-image"><br>
             @endif
             Authorized Signatory
         </td>

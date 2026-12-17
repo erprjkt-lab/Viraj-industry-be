@@ -42,9 +42,12 @@
         background: {{ $stripeColor }};
     }
     .top-row { width: 100%; }
+    .co-logo { width: 14px; vertical-align: middle; padding-right: 3px !important; }
+    .co-logo img { max-width: 12px; max-height: 12px; display: block; }
     .co {
-        font-family: "Georgia", "Times New Roman", "DejaVu Serif", serif;
-        font-size: 8.5px; font-style: italic; color: #5c5850;
+        font-family: "DejaVu Sans", Arial, sans-serif;
+        font-size: 8.5px; font-weight: bold; color: #15306b;
+        vertical-align: middle;
     }
     .kind {
         font-size: 7.5px; font-weight: bold; letter-spacing: 0.5px; text-transform: uppercase; color: #fff;
@@ -82,6 +85,9 @@
     <div class="tag">
         <div class="stripe"></div>
         <table class="top-row"><tr>
+            @if($company->logoDataUri())
+                <td class="co-logo"><img src="{{ $company->logoDataUri() }}"></td>
+            @endif
             <td class="co">{{ $company->name }}</td>
             <td style="text-align: right;"><span class="kind">{{ $kindLabel }}</span></td>
         </tr></table>

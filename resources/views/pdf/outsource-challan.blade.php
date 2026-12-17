@@ -17,27 +17,28 @@
     <table>
         <tr>
             <td style="width: 54px; vertical-align: top; padding: 0;">
-                @if($company->logoUrl())
-                    <img src="{{ $company->logoUrl() }}" class="classic-logo">
+                @if($company->logoDataUri())
+                    <img src="{{ $company->logoDataUri() }}" class="classic-logo">
                 @endif
             </td>
-            <td class="slip-title-block" style="vertical-align: top; padding: 0;">
-                <div class="slip-company-name">{{ $company->name }}</div>
-                <div class="slip-company-sub">OUTSOURCE CHALLAN</div>
+            <td style="vertical-align: top; padding: 0;">
+                <div class="classic-company-name">{{ $company->name }}</div>
+                <div class="classic-company-sub">Outsource Challan</div>
             </td>
-            <td style="width: 150px; vertical-align: top; padding: 0; text-align: right;">
+            <td style="width: 280px; vertical-align: top; padding: 0; text-align: right;">
                 @if($company->gstin)
-                    <div style="font-size: 9px; font-weight: bold;">GSTIN : {{ $company->gstin }}</div>
+                    <div class="classic-gstin">GSTIN : {{ $company->gstin }}</div>
                 @endif
+                <div class="classic-company-meta">
+                    {{ $company->address_line1 }}<br>
+                    {{ $company->address_line2 }}
+                    @if($company->phone)
+                        &nbsp;|&nbsp;<strong>Mob.:</strong> {{ $company->phone }}
+                    @endif
+                </div>
             </td>
         </tr>
     </table>
-    <div class="slip-company-meta" style="text-align: center;">
-        {{ $company->address_line1 }}@if($company->address_line2), {{ $company->address_line2 }}@endif
-        @if($company->phone)
-            <br>Mob.: {{ $company->phone }}
-        @endif
-    </div>
     <hr class="classic-rule">
 
     <table class="slip-meta-table">

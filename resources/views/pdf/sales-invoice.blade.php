@@ -15,22 +15,16 @@
 
     <table class="classic-header-table">
         <tr>
-            <td style="width: 55%;">
-                <table class="company-block">
-                    <tr>
-                        @if($company->logoUrl())
-                            <td class="classic-logo-cell">
-                                <img src="{{ $company->logoUrl() }}" class="classic-logo">
-                            </td>
-                        @endif
-                        <td>
-                            <div class="classic-company-name">{{ $company->name }}</div>
-                            <div class="classic-company-sub">Foundry &amp; Engineers</div>
-                        </td>
-                    </tr>
-                </table>
+            <td style="width: 54px; vertical-align: top; padding: 0;">
+                @if($company->logoDataUri())
+                    <img src="{{ $company->logoDataUri() }}" class="classic-logo">
+                @endif
             </td>
-            <td style="width: 45%;">
+            <td style="vertical-align: top; padding: 0;">
+                <div class="classic-company-name">{{ $company->name }}</div>
+                <div class="classic-company-sub">Foundry &amp; Engineers</div>
+            </td>
+            <td style="width: 280px; vertical-align: top; padding: 0; text-align: right;">
                 @if($company->gstin)
                     <div class="classic-gstin">GSTIN : {{ $company->gstin }}</div>
                 @endif
@@ -38,7 +32,7 @@
                     {{ $company->address_line1 }}<br>
                     {{ $company->address_line2 }}
                     @if($company->phone)
-                        <br><strong>Mob.:</strong> {{ $company->phone }}
+                        &nbsp;|&nbsp;<strong>Mob.:</strong> {{ $company->phone }}
                     @endif
                 </div>
             </td>

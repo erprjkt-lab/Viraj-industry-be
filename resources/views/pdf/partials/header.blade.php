@@ -1,53 +1,59 @@
 {{-- Expects: $docTitle, $docNumber, $docDate, $status, $metaRows (array of [label, value]) --}}
 @php($company = \App\Models\CompanyInfo::current())
-<table class="doc-header-table">
+<table class="classic-header-table">
     <tr>
-        <td style="width: 55%;">
-            <table class="company-block">
-                <tr>
-                    @if($company->logoUrl())
-                        <td class="company-logo-cell">
-                            <img src="{{ $company->logoUrl() }}" class="company-logo">
-                        </td>
-                    @endif
-                    <td>
-                        <div class="company-name">{{ $company->name }}</div>
-                        <div class="company-meta">
-                            {{ $company->address_line1 }}<br>
-                            {{ $company->address_line2 }}
-                            @if($company->gstin)
-                                <br>GSTIN: {{ $company->gstin }}
-                            @endif
-                            @if($company->phone || $company->email)
-                                <br>{{ collect([$company->phone, $company->email])->filter()->implode(' | ') }}
-                            @endif
-                        </div>
-                    </td>
-                </tr>
-            </table>
+        <td style="width: 54px; vertical-align: top; padding: 0;">
+            @if($company->logoDataUri())
+                <img src="{{ $company->logoDataUri() }}" class="classic-logo">
+            @endif
         </td>
-        <td style="width: 45%;">
-            <div class="doc-title">{{ $docTitle }}</div>
-            <table class="doc-meta-table">
-                <tr>
-                    <td class="label">No.</td>
-                    <td class="value">{{ $docNumber }}</td>
-                </tr>
-                <tr>
-                    <td class="label">Date</td>
-                    <td class="value">{{ $docDate }}</td>
-                </tr>
-                @foreach($metaRows ?? [] as $row)
-                    <tr>
-                        <td class="label">{{ $row[0] }}</td>
-                        <td class="value">{{ $row[1] }}</td>
-                    </tr>
-                @endforeach
-            </table>
-            <div style="text-align: right;">
-                <span class="doc-status">{{ $status }}</span>
+        <td style="vertical-align: top; padding: 0;">
+            <div class="classic-company-name">{{ $company->name }}</div>
+            @if($company->phone || $company->email)
+                <div class="classic-company-sub">{{ collect([$company->phone, $company->email])->filter()->implode(' | ') }}</div>
+            @endif
+        </td>
+        <td style="width: 280px; vertical-align: top; padding: 0; text-align: right;">
+            @if($company->gstin)
+                <div class="classic-gstin">GSTIN : {{ $company->gstin }}</div>
+            @endif
+            <div class="classic-company-meta">
+                {{ $company->address_line1 }}<br>
+                {{ $company->address_line2 }}
             </div>
         </td>
     </tr>
 </table>
-<hr class="rule">
+<hr class="classic-rule">
+
+<div class="classic-doc-title">{{ $docTitle }}</div>
+
+<table class="classic-meta-table" style="width: 100%;">
+    <tr>
+        <td class="label" style="width: 18%;">No.</td>
+        <td class="value" style="width: 32%;">{{ $docNumber }}</td>
+        <td class="label" style="width: 18%;">Date</td>
+        <td class="value" style="width: 32%;">{{ $docDate }}</td>
+    </tr>
+    @if(!empty($metaRows))
+        @foreach(array_chunk($metaRows, 2) as $pair)
+            <tr>
+                <td class="label">{{ $pair[0][0] }}</td>
+                <td class="value">{{ $pair[0][1] }}</td>
+                @if(isset($pair[1]))
+                    <td class="label">{{ $pair[1][0] }}</td>
+                    <td class="value">{{ $pair[1][1] }}</td>
+                @else
+                    <td class="label"></td>
+                    <td class="value"></td>
+                @endif
+            </tr>
+        @endforeach
+    @endif
+</table>
+
+@if($status)
+    <div style="text-align: right; margin-top: 4px;">
+        <span class="doc-status">{{ $status }}</span>
+    </div>
+@endif
