@@ -3,6 +3,7 @@
 namespace App\Repositories;
 
 use App\Models\FurnaceLogItem;
+use App\Models\FurnaceLogItemLine;
 
 class FurnaceLogItemRepository
 {
@@ -16,6 +17,32 @@ class FurnaceLogItemRepository
     public function findByLog(int $furnaceLogId)
     {
         return $this->model->where('furnace_log_id', $furnaceLogId)->orderBy('sequence_no')->get();
+    }
+
+    /**
+     * Heats picked for a combined print, with what each printed row needs.
+     * A heat whose day log was deleted is left out.
+     */
+    public function findForPrint(array $ids)
+    {
+        return $this->model->query()
+            ->whereIn('id', $ids)
+            ->whereHas('furnaceLog')
+            ->with(['item', 'lines.item', 'furnaceLog.furnace'])
+            ->get();
+    }
+
+    /** Replaces a heat's item rows with these, in order. */
+    public function syncLines(int $heatId, array $lines): void
+    {
+        FurnaceLogItemLine::where('furnace_log_item_id', $heatId)->delete();
+
+        foreach (array_values($lines) as $index => $line) {
+            FurnaceLogItemLine::create($line + [
+                'furnace_log_item_id' => $heatId,
+                'sequence_no' => $index + 1,
+            ]);
+        }
     }
 
     public function findById(int $id)

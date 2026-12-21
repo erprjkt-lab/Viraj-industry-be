@@ -15,7 +15,7 @@ class RejectionReportController extends ApiController
 
     public function index(Request $request)
     {
-        $filters = $request->only(['job_card_id', 'review_status', 'from_date', 'to_date']);
+        $filters = $request->only(['job_card_id', 'item_id', 'review_status', 'from_date', 'to_date']);
         $rows = $this->reportService->get($filters, (int) $request->query('per_page', 20));
 
         return $this->paginatedArray('Rejection report retrieved', $rows);

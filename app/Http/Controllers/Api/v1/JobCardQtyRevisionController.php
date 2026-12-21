@@ -28,12 +28,17 @@ class JobCardQtyRevisionController extends ApiController
     {
         $data = $request->validate([
             'new_qty' => ['required', 'numeric', 'gt:0'],
+            // Optional: sent to add, change or (null) remove the sales order link.
+            'sales_order_line_id' => ['sometimes', 'nullable', 'integer'],
             'reason' => ['required', 'string', 'max:255'],
         ]);
 
         $revision = $this->jobCardQtyRevisionService->revise($jobCard->id, $data);
 
-        return $this->created('Job card quantity revised', JobCardQtyRevisionResource::make($revision));
+        return $this->created('Job card quantity revised', array_merge(
+            JobCardQtyRevisionResource::make($revision)->resolve($request),
+            ['warning' => $this->jobCardQtyRevisionService->overAllocationWarning($jobCard->id)],
+        ));
     }
 
     public function destroy(JobCardQtyRevision $qtyRevision)

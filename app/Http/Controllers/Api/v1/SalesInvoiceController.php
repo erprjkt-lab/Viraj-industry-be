@@ -5,7 +5,7 @@ namespace App\Http\Controllers\Api\v1;
 use App\Http\Resources\SalesInvoiceResource;
 use App\Models\SalesInvoice;
 use App\Services\SalesInvoiceService;
-use Barryvdh\DomPDF\Facade\Pdf;
+use App\Support\FullPagePdf;
 use Illuminate\Http\Request;
 
 class SalesInvoiceController extends ApiController
@@ -98,7 +98,8 @@ class SalesInvoiceController extends ApiController
     {
         $salesInvoice = $this->salesInvoiceService->getInvoiceById($salesInvoice->id);
 
-        return Pdf::loadView('pdf.sales-invoice', ['invoice' => $salesInvoice])
+        return FullPagePdf::make(fn (int $fillerHeight) => app('dompdf.wrapper')
+            ->loadView('pdf.sales-invoice', ['invoice' => $salesInvoice, 'fillerHeight' => $fillerHeight]))
             ->download("{$salesInvoice->invoice_number}.pdf");
     }
 

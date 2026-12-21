@@ -12,7 +12,7 @@ class JobCardRepository
 
     protected DocumentSequenceService $sequences;
 
-    const EAGER_LOADS = ['item', 'party', 'outputLocation', 'currentProcess', 'routes.process'];
+    const EAGER_LOADS = ['item', 'party', 'salesOrderLine.salesOrder', 'outputLocation', 'currentProcess', 'routes.process'];
 
     public function __construct(JobCard $model, DocumentSequenceService $sequences)
     {
@@ -42,7 +42,7 @@ class JobCardRepository
         // IPR/FIR/IIR quality pages list job cards from this endpoint and build
         // their process picker straight from each row's `routes`, so a job card
         // missing that relation breaks clicking into it.
-        $query = $this->filteredQuery($filters)->with(['item', 'party', 'outputLocation', 'currentProcess', 'routes.process']);
+        $query = $this->filteredQuery($filters)->with(['item', 'party', 'salesOrderLine.salesOrder', 'outputLocation', 'currentProcess', 'routes.process']);
 
         return $query->latest()->paginate($perPage);
     }

@@ -6,7 +6,7 @@ use App\Http\Resources\SalesQuotationResource;
 use App\Models\SalesEnquiry;
 use App\Models\SalesQuotation;
 use App\Services\SalesQuotationService;
-use Barryvdh\DomPDF\Facade\Pdf;
+use App\Support\FullPagePdf;
 use Illuminate\Http\Request;
 
 class SalesQuotationController extends ApiController
@@ -100,7 +100,8 @@ class SalesQuotationController extends ApiController
     {
         $salesQuotation = $this->salesQuotationService->getById($salesQuotation->id);
 
-        return Pdf::loadView('pdf.sales-quotation', ['quotation' => $salesQuotation])
+        return FullPagePdf::make(fn (int $fillerHeight) => app('dompdf.wrapper')
+            ->loadView('pdf.sales-quotation', ['quotation' => $salesQuotation, 'fillerHeight' => $fillerHeight]))
             ->download("{$salesQuotation->quotation_number}.pdf");
     }
 

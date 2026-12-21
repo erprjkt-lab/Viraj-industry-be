@@ -10,17 +10,12 @@ class CompanyInfoSeeder extends Seeder
     public function run(): void
     {
         CompanyInfo::firstOrCreate([], [
-            'name' => 'CoreFlow Tech',
-            'address_line1' => '123 Industrial Estate',
-            'address_line2' => 'Ahmedabad, Gujarat - 380001',
-            'city' => 'Ahmedabad',
+            'name' => 'Virat foundry & engineers',
+            'address_line1' => 'PLOT NO. 2 & 3, MADHAV INDUSTRIAL PARK 1, SR. NO. 123,',
+            'address_line2' => 'LODHIKA, BALSAR, GUJARAT',
             'state' => 'Gujarat',
-            'pincode' => '380001',
-            'gstin' => '24AAAAA0000A1Z5',
-            'pan' => 'AAAAA0000A',
-            'phone' => '+91 90000 00000',
-            'email' => 'info@coreflowtech.test',
-            'website' => 'www.coreflowtech.test',
+            'gstin' => '24AAWFV3059J1ZJ',
+            'phone' => '+91 9662800890',
         ]);
     }
 }

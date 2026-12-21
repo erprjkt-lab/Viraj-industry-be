@@ -7,7 +7,7 @@ use App\Http\Resources\GrnResource;
 use App\Models\Grn;
 use App\Models\GrnItem;
 use App\Services\GrnService;
-use Barryvdh\DomPDF\Facade\Pdf;
+use App\Support\FullPagePdf;
 use Illuminate\Http\Request;
 
 class GrnController extends ApiController
@@ -126,7 +126,8 @@ class GrnController extends ApiController
     {
         $grn = $this->grnService->getGrnById($grn->id);
 
-        return Pdf::loadView('pdf.grn', ['grn' => $grn])
+        return FullPagePdf::make(fn (int $fillerHeight) => app('dompdf.wrapper')
+            ->loadView('pdf.grn', ['grn' => $grn, 'fillerHeight' => $fillerHeight]))
             ->download("{$grn->grn_no}.pdf");
     }
 }

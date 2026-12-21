@@ -5,7 +5,7 @@ namespace App\Http\Controllers\Api\v1;
 use App\Http\Resources\PurchaseInvoiceResource;
 use App\Models\PurchaseInvoice;
 use App\Services\PurchaseInvoiceService;
-use Barryvdh\DomPDF\Facade\Pdf;
+use App\Support\FullPagePdf;
 use Illuminate\Http\Request;
 
 class PurchaseInvoiceController extends ApiController
@@ -99,7 +99,8 @@ class PurchaseInvoiceController extends ApiController
     {
         $purchaseInvoice = $this->purchaseInvoiceService->getInvoiceById($purchaseInvoice->id);
 
-        return Pdf::loadView('pdf.purchase-invoice', ['invoice' => $purchaseInvoice])
+        return FullPagePdf::make(fn (int $fillerHeight) => app('dompdf.wrapper')
+            ->loadView('pdf.purchase-invoice', ['invoice' => $purchaseInvoice, 'fillerHeight' => $fillerHeight]))
             ->download("{$purchaseInvoice->invoice_number}.pdf");
     }
 

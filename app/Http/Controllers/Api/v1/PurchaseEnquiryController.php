@@ -8,7 +8,7 @@ use App\Models\PurchaseEnquiry;
 use App\Services\PurchaseEnquiryService;
 use App\Services\PurchaseOrderService;
 use App\Services\SupplierQuotationService;
-use Barryvdh\DomPDF\Facade\Pdf;
+use App\Support\FullPagePdf;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
@@ -156,10 +156,12 @@ class PurchaseEnquiryController extends ApiController
             ]);
         }
 
-        return Pdf::loadView('pdf.purchase-enquiry', [
-            'enquiry' => $purchaseEnquiry,
-            'enquirySupplier' => $enquirySupplier,
-        ])->download("{$purchaseEnquiry->enquiry_number}-{$enquirySupplier->supplier->party_code}.pdf");
+        return FullPagePdf::make(fn (int $fillerHeight) => app('dompdf.wrapper')
+            ->loadView('pdf.purchase-enquiry', [
+                'enquiry' => $purchaseEnquiry,
+                'enquirySupplier' => $enquirySupplier,
+                'fillerHeight' => $fillerHeight,
+            ]))->download("{$purchaseEnquiry->enquiry_number}-{$enquirySupplier->supplier->party_code}.pdf");
     }
 
     protected function itemSupplierRules(bool $required): array

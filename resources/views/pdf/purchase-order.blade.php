@@ -55,6 +55,7 @@
                     <td class="text-right">{{ optional($item->delivery_date)->toFormattedDateString() }}</td>
                 </tr>
             @endforeach
+            @include('pdf.partials.filler-row', ['cols' => 9])
         </tbody>
     </table>
 

@@ -51,9 +51,15 @@ class CompanyInfo extends Model
     // Dompdf runs with enable_remote disabled and no HTTP context, so the
     // asset()-based URLs above never load inside a PDF — embed the file
     // as a data URI instead, which works regardless of host/environment.
+    // Falls back to the Virat logo shipped with the app (resources/brand), so
+    // every print carries the logo even on a server where none was uploaded
+    // or the uploaded file is missing from storage.
+    public const DEFAULT_LOGO = 'brand/virat-logo.png';
+
     public function logoDataUri(): ?string
     {
-        return $this->toDataUri($this->logo_path);
+        return $this->toDataUri($this->logo_path)
+            ?? $this->fileToDataUri(resource_path(self::DEFAULT_LOGO));
     }
 
     public function footerImageDataUri(): ?string
@@ -67,8 +73,11 @@ class CompanyInfo extends Model
             return null;
         }
 
-        $fullPath = storage_path('app/public/' . $relativePath);
+        return $this->fileToDataUri(storage_path('app/public/' . $relativePath));
+    }
 
+    private function fileToDataUri(string $fullPath): ?string
+    {
         if (! is_file($fullPath)) {
             return null;
         }

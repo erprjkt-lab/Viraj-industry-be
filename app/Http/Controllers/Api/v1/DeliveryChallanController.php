@@ -6,7 +6,7 @@ use App\Http\Resources\DeliveryChallanResource;
 use App\Models\DeliveryChallan;
 use App\Models\SalesOrder;
 use App\Services\DeliveryChallanService;
-use Barryvdh\DomPDF\Facade\Pdf;
+use App\Support\FullPagePdf;
 use Illuminate\Http\Request;
 
 class DeliveryChallanController extends ApiController
@@ -60,7 +60,8 @@ class DeliveryChallanController extends ApiController
     {
         $deliveryChallan = $this->deliveryChallanService->getChallanById($deliveryChallan->id);
 
-        return Pdf::loadView('pdf.delivery-challan', ['challan' => $deliveryChallan])
+        return FullPagePdf::make(fn (int $fillerHeight) => app('dompdf.wrapper')
+            ->loadView('pdf.delivery-challan', ['challan' => $deliveryChallan, 'fillerHeight' => $fillerHeight]))
             ->download("{$deliveryChallan->challan_number}.pdf");
     }
 

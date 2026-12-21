@@ -18,11 +18,19 @@ class JobCardQtyRevisionRepository
         return $this->model->create($data);
     }
 
+    public const RELATIONS = [
+        'revisedByEmployee',
+        'oldSalesOrderLine.salesOrder',
+        'newSalesOrderLine.salesOrder',
+    ];
+
     public function findByJobCard(int $jobCardId)
     {
-        return $this->model->with('revisedByEmployee')
+        return $this->model->with(self::RELATIONS)
             ->where('job_card_id', $jobCardId)
             ->latest()
+            // Two revisions saved in the same second must still have one "latest" for undo.
+            ->latest('id')
             ->get();
     }
 

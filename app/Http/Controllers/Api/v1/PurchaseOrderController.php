@@ -5,7 +5,7 @@ namespace App\Http\Controllers\Api\v1;
 use App\Http\Resources\PurchaseOrderResource;
 use App\Models\PurchaseOrder;
 use App\Services\PurchaseOrderService;
-use Barryvdh\DomPDF\Facade\Pdf;
+use App\Support\FullPagePdf;
 use Illuminate\Http\Request;
 
 class PurchaseOrderController extends ApiController
@@ -72,7 +72,8 @@ class PurchaseOrderController extends ApiController
     {
         $purchaseOrder = $this->purchaseOrderService->getOrderById($purchaseOrder->id);
 
-        return Pdf::loadView('pdf.purchase-order', ['order' => $purchaseOrder])
+        return FullPagePdf::make(fn (int $fillerHeight) => app('dompdf.wrapper')
+            ->loadView('pdf.purchase-order', ['order' => $purchaseOrder, 'fillerHeight' => $fillerHeight]))
             ->download("{$purchaseOrder->po_number}.pdf");
     }
 

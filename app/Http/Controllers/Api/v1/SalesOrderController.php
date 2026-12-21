@@ -6,7 +6,7 @@ use App\Http\Resources\SalesOrderResource;
 use App\Models\SalesOrder;
 use App\Models\SalesQuotation;
 use App\Services\SalesOrderService;
-use Barryvdh\DomPDF\Facade\Pdf;
+use App\Support\FullPagePdf;
 use Illuminate\Http\Request;
 
 class SalesOrderController extends ApiController
@@ -98,7 +98,8 @@ class SalesOrderController extends ApiController
     {
         $salesOrder = $this->salesOrderService->getOrderById($salesOrder->id);
 
-        return Pdf::loadView('pdf.sales-order', ['order' => $salesOrder])
+        return FullPagePdf::make(fn (int $fillerHeight) => app('dompdf.wrapper')
+            ->loadView('pdf.sales-order', ['order' => $salesOrder, 'fillerHeight' => $fillerHeight]))
             ->download("{$salesOrder->order_number}.pdf");
     }
 

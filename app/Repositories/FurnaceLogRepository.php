@@ -17,14 +17,17 @@ class FurnaceLogRepository
 
     protected function relations(): array
     {
-        return ['supervisor', 'furnace', 'grade', 'preparer', 'reviewer', 'items.item'];
+        return ['supervisor', 'furnace', 'grade', 'preparer', 'reviewer', 'items.item', 'items.lines.item'];
     }
 
     public function paginate(int $perPage = 15, ?string $search = null, ?int $furnaceId = null, ?string $dateFrom = null, ?string $dateTo = null)
     {
         return $this->model->query()
             ->with($this->relations())
-            ->when(! empty($search), fn ($q) => $q->whereHas('items', fn ($iq) => $iq->where('heat_code', 'like', "%{$search}%")))
+            // A heat's code can sit on any of its item rows, not only the first.
+            ->when(! empty($search), fn ($q) => $q->where(fn ($sq) => $sq
+                ->whereHas('items', fn ($iq) => $iq->where('heat_code', 'like', "%{$search}%"))
+                ->orWhereHas('items.lines', fn ($lq) => $lq->where('heat_code', 'like', "%{$search}%"))))
             ->when(! empty($furnaceId), fn ($q) => $q->where('furnace_id', $furnaceId))
             ->when(! empty($dateFrom), fn ($q) => $q->whereDate('log_date', '>=', $dateFrom))
             ->when(! empty($dateTo), fn ($q) => $q->whereDate('log_date', '<=', $dateTo))

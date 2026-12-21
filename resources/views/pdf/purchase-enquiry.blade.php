@@ -54,6 +54,7 @@
                     <td>{{ $item->remarks }}</td>
                 </tr>
             @endforeach
+            @include('pdf.partials.filler-row', ['cols' => 7])
         </tbody>
     </table>
 

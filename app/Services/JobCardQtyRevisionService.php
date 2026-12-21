@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\JobCard;
+use App\Models\SalesOrder;
+use App\Models\SalesOrderItem;
 use App\Repositories\JobCardQtyRevisionRepository;
 use App\Repositories\ProcessLogRepository;
 use App\Repositories\ProductionReceiptRepository;
@@ -32,7 +34,116 @@ class JobCardQtyRevisionService
         }
 
         $newQty = (float) $data['new_qty'];
+        $qtyChanged = abs($newQty - (float) $jobCard->ordered_qty) > 0.0005;
 
+        // The same revision can move the card to another sales order line, add
+        // one, or (null) remove it. Only a key that's sent and differs counts.
+        $newLineId = array_key_exists('sales_order_line_id', $data) && $data['sales_order_line_id'] !== null
+            ? (int) $data['sales_order_line_id']
+            : null;
+        $salesOrderChanged = array_key_exists('sales_order_line_id', $data)
+            && $newLineId !== $jobCard->sales_order_line_id;
+
+        if (! $qtyChanged && ! $salesOrderChanged) {
+            throw ValidationException::withMessages([
+                'new_qty' => 'Change the quantity or the sales order.',
+            ]);
+        }
+
+        // Picking an order makes the card that order's customer's; removing
+        // the link leaves the customer as it was.
+        $newPartyId = $jobCard->party_id;
+        if ($salesOrderChanged && $newLineId !== null) {
+            $newPartyId = $this->assertLinkableLine($jobCard, $newLineId)->salesOrder->party_id;
+        }
+
+        if ($qtyChanged) {
+            $this->assertNotBelowStarted($jobCard, $newQty);
+        }
+
+        return DB::transaction(function () use ($jobCard, $data, $salesOrderChanged, $newLineId, $newPartyId) {
+            $revision = $this->repo->create([
+                'job_card_id' => $jobCard->id,
+                'old_qty' => $jobCard->ordered_qty,
+                'new_qty' => $data['new_qty'],
+                'sales_order_changed' => $salesOrderChanged,
+                'old_sales_order_line_id' => $salesOrderChanged ? $jobCard->sales_order_line_id : null,
+                'new_sales_order_line_id' => $salesOrderChanged ? $newLineId : null,
+                'old_party_id' => $salesOrderChanged ? $jobCard->party_id : null,
+                'new_party_id' => $salesOrderChanged ? $newPartyId : null,
+                'reason' => $data['reason'],
+                'revised_by' => Auth::id(),
+                'revised_at' => now(),
+            ]);
+
+            $jobCard->update(array_merge(
+                ['ordered_qty' => $data['new_qty'], 'updated_by' => Auth::id()],
+                $salesOrderChanged ? ['sales_order_line_id' => $newLineId, 'party_id' => $newPartyId] : [],
+            ));
+
+            if ($jobCard->status === JobCard::STATUS_IN_PROGRESS) {
+                $this->completionService->maybeComplete($jobCard);
+            }
+
+            return $revision->load(JobCardQtyRevisionRepository::RELATIONS);
+        });
+    }
+
+    /**
+     * Set when the job cards on this card's sales order line now ask for more
+     * than the line's ordered qty. A warning, not a block: producing extra
+     * can be deliberate.
+     */
+    public function overAllocationWarning(int $jobCardId): ?string
+    {
+        $jobCard = JobCard::with('salesOrderLine.salesOrder')->findOrFail($jobCardId);
+        $line = $jobCard->salesOrderLine;
+
+        if (! $line) {
+            return null;
+        }
+
+        $onJobCards = (float) JobCard::where('sales_order_line_id', $line->id)->sum('ordered_qty');
+        $ordered = (float) $line->qty;
+
+        if ($onJobCards <= $ordered + 0.0005) {
+            return null;
+        }
+
+        $fmt = fn (float $v) => rtrim(rtrim(number_format($v, 3, '.', ''), '0'), '.');
+        $orderNo = $line->salesOrder?->order_number ?? 'the sales order';
+
+        return "Job cards on {$orderNo} now total {$fmt($onJobCards)}, more than its ordered {$fmt($ordered)}.";
+    }
+
+    /** The line exists, is for this card's item, and its order is confirmed. */
+    protected function assertLinkableLine(JobCard $jobCard, int $lineId): SalesOrderItem
+    {
+        $line = SalesOrderItem::with('salesOrder')->find($lineId);
+
+        if (! $line || ! $line->salesOrder) {
+            throw ValidationException::withMessages([
+                'sales_order_line_id' => 'The selected sales order line was not found.',
+            ]);
+        }
+
+        if ((int) $line->item_id !== (int) $jobCard->item_id) {
+            throw ValidationException::withMessages([
+                'sales_order_line_id' => 'The selected sales order line is for a different item.',
+            ]);
+        }
+
+        if ($line->salesOrder->status !== SalesOrder::STATUS_CONFIRMED) {
+            throw ValidationException::withMessages([
+                'sales_order_line_id' => 'Only a confirmed sales order can be linked.',
+            ]);
+        }
+
+        return $line;
+    }
+
+    protected function assertNotBelowStarted(JobCard $jobCard, float $newQty): void
+    {
         // Every regular log is capped at ordered_qty, so the new qty can't drop below
         // what's already started: the most any step has logged or sent out to a vendor.
         // That covers both done (in store) and still in progress.
@@ -53,25 +164,6 @@ class JobCardQtyRevisionService
                 'new_qty' => "Quantity must be at least {$started}: {$done} already done and {$inProgress} in progress.",
             ]);
         }
-
-        return DB::transaction(function () use ($jobCard, $data, $newQty) {
-            $revision = $this->repo->create([
-                'job_card_id' => $jobCard->id,
-                'old_qty' => $jobCard->ordered_qty,
-                'new_qty' => $data['new_qty'],
-                'reason' => $data['reason'],
-                'revised_by' => Auth::id(),
-                'revised_at' => now(),
-            ]);
-
-            $jobCard->update(['ordered_qty' => $data['new_qty'], 'updated_by' => Auth::id()]);
-
-            if ($jobCard->status === JobCard::STATUS_IN_PROGRESS) {
-                $this->completionService->maybeComplete($jobCard);
-            }
-
-            return $revision;
-        });
     }
 
     public function getRevisionsForJobCard(int $jobCardId)
@@ -113,7 +205,14 @@ class JobCardQtyRevisionService
         }
 
         DB::transaction(function () use ($jobCard, $revision) {
-            $jobCard->update(['ordered_qty' => $revision->old_qty]);
+            // A revision that moved the sales order link puts it, and the
+            // customer that came with it, back as they were.
+            $jobCard->update(array_merge(
+                ['ordered_qty' => $revision->old_qty],
+                $revision->sales_order_changed
+                    ? ['sales_order_line_id' => $revision->old_sales_order_line_id, 'party_id' => $revision->old_party_id]
+                    : [],
+            ));
             $this->repo->delete($revision->id);
         });
     }

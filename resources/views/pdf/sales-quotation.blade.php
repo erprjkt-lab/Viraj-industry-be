@@ -58,6 +58,7 @@
                     <td class="text-right">{{ number_format($item->line_total, 2) }}</td>
                 </tr>
             @endforeach
+            @include('pdf.partials.filler-row', ['cols' => 9])
         </tbody>
     </table>
 

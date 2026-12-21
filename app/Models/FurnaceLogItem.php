@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class FurnaceLogItem extends Model
@@ -64,5 +65,11 @@ class FurnaceLogItem extends Model
     public function item(): BelongsTo
     {
         return $this->belongsTo(ItemMaster::class, 'item_id');
+    }
+
+    /** The items this heat was poured into; item_id / heat_code / mould_box_nos above mirror the first. */
+    public function lines(): HasMany
+    {
+        return $this->hasMany(FurnaceLogItemLine::class, 'furnace_log_item_id')->orderBy('sequence_no')->orderBy('id');
     }
 }

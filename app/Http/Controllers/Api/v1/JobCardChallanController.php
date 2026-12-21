@@ -6,7 +6,7 @@ use App\Http\Resources\JobCardChallanResource;
 use App\Models\JobCard;
 use App\Models\JobCardChallan;
 use App\Services\JobCardChallanService;
-use Barryvdh\DomPDF\Facade\Pdf;
+use App\Support\FullPagePdf;
 use Illuminate\Http\Request;
 
 class JobCardChallanController extends ApiController
@@ -93,7 +93,10 @@ class JobCardChallanController extends ApiController
     {
         $challan = $this->jobCardChallanService->getChallanForPrint($challan->id);
 
-        return Pdf::loadView('pdf.outsource-challan', ['challan' => $challan])
+        // Printed on pre-sized paper like the manual challan book: the items
+        // box stretches so the signature block sits at the bottom of the page.
+        return FullPagePdf::make(fn (int $fillerHeight) => app('dompdf.wrapper')
+            ->loadView('pdf.outsource-challan', ['challan' => $challan, 'fillerHeight' => $fillerHeight]))
             ->download("{$challan->challan_number}.pdf");
     }
 }

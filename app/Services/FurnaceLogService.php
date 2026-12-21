@@ -104,6 +104,23 @@ class FurnaceLogService
         return $this->repo->paginate($perPage, $search, $furnaceId, $dateFrom, $dateTo);
     }
 
+    /**
+     * Heats for the combined "selected heats" print, in sheet order: by day,
+     * then furnace, then the heat's place on that day's sheet.
+     */
+    public function getHeatsForPrint(array $itemIds)
+    {
+        return $this->itemRepo->findForPrint($itemIds)
+            ->sortBy(fn ($heat) => [
+                $heat->furnaceLog->log_date?->format('Y-m-d') ?? '',
+                mb_strtolower((string) $heat->furnaceLog->furnace?->item_name),
+                $heat->furnace_log_id,
+                $heat->sequence_no ?? $heat->sr_no ?? 0,
+                $heat->id,
+            ])
+            ->values();
+    }
+
     public function getLogById(int $id)
     {
         return $this->repo->findById($id);
@@ -119,10 +136,12 @@ class FurnaceLogService
             $log = $this->repo->create($data);
 
             foreach ($rows as $index => $row) {
-                $this->itemRepo->create($this->rowPayload($row, $index) + [
+                $lines = $this->rowLines($row);
+                $heat = $this->itemRepo->create($this->rowPayload($row, $index, $lines) + [
                     'furnace_log_id' => $log->id,
                     'created_by' => Auth::id(),
                 ]);
+                $this->itemRepo->syncLines($heat->id, $lines);
             }
 
             return $this->repo->findById($log->id);
@@ -140,16 +159,19 @@ class FurnaceLogService
 
             if ($rows !== null) {
                 foreach ($rows as $index => $row) {
-                    $payload = $this->rowPayload($row, $index);
+                    $lines = $this->rowLines($row);
+                    $payload = $this->rowPayload($row, $index, $lines);
 
                     if (! empty($row['id'])) {
                         $payload['updated_by'] = Auth::id();
-                        $this->itemRepo->update($row['id'], $payload);
+                        $heat = $this->itemRepo->update($row['id'], $payload);
                     } else {
                         $payload['furnace_log_id'] = $id;
                         $payload['created_by'] = Auth::id();
-                        $this->itemRepo->create($payload);
+                        $heat = $this->itemRepo->create($payload);
                     }
+
+                    $this->itemRepo->syncLines($heat->id, $lines);
                 }
             }
 
@@ -169,12 +191,43 @@ class FurnaceLogService
         return $this->repo->findById($furnaceLogId);
     }
 
-    private function rowPayload(array $row, int $index): array
+    /**
+     * The items a heat was poured into. Taken from `lines` when sent; an older
+     * client that sends a single item_id / heat_code / mould_box_nos gets that
+     * as the only row. Rows with nothing filled in are dropped.
+     */
+    private function rowLines(array $row): array
     {
+        $lines = isset($row['lines']) && is_array($row['lines'])
+            ? $row['lines']
+            : [[
+                'item_id' => $row['item_id'] ?? null,
+                'heat_code' => $row['heat_code'] ?? null,
+                'mould_box_nos' => $row['mould_box_nos'] ?? null,
+            ]];
+
+        $text = fn ($value) => filled($value) ? trim((string) $value) : null;
+
+        return collect($lines)
+            ->map(fn ($line) => [
+                'item_id' => $line['item_id'] ?? null,
+                'heat_code' => $text($line['heat_code'] ?? null),
+                'mould_box_nos' => $text($line['mould_box_nos'] ?? null),
+            ])
+            ->filter(fn ($line) => $line['item_id'] !== null || $line['heat_code'] !== null || $line['mould_box_nos'] !== null)
+            ->values()
+            ->all();
+    }
+
+    /** The heat's own columns; item_id / heat_code / mould_box_nos mirror its first item row. */
+    private function rowPayload(array $row, int $index, array $lines): array
+    {
+        $first = $lines[0] ?? [];
+
         return [
             'sr_no' => $row['sr_no'] ?? $index + 1,
-            'item_id' => $row['item_id'] ?? null,
-            'heat_code' => $row['heat_code'] ?? null,
+            'item_id' => $first['item_id'] ?? null,
+            'heat_code' => $first['heat_code'] ?? null,
             'melting_scrap_pct' => $row['melting_scrap_pct'] ?? null,
             'melting_foundry_return_pct' => $row['melting_foundry_return_pct'] ?? null,
             'melting_ms_kg' => $row['melting_ms_kg'] ?? null,
@@ -186,7 +239,7 @@ class FurnaceLogService
             'ce_c' => $row['ce_c'] ?? null,
             'ce_si' => $row['ce_si'] ?? null,
             'ce_h' => $row['ce_h'] ?? null,
-            'mould_box_nos' => $row['mould_box_nos'] ?? null,
+            'mould_box_nos' => $first['mould_box_nos'] ?? null,
             'remarks' => $row['remarks'] ?? null,
             'loading_time' => $row['loading_time'] ?? null,
             'heating_time' => $row['heating_time'] ?? null,

@@ -45,8 +45,13 @@
                 <tr>
                     <td>{{ $item->sr_no }}</td>
                     <td>
-                        {{ $item->item?->item_name }}
-                        <div class="stock-breakdown">{{ $item->heat_code }}</div>
+                        {{-- One line per item the heat was poured into. --}}
+                        @foreach($item->lines as $line)
+                            <div>
+                                {{ $line->item?->item_name }}
+                                <div class="stock-breakdown">{{ $line->heat_code }}</div>
+                            </div>
+                        @endforeach
                     </td>
                     <td class="text-right">{{ $item->melting_scrap_pct }}</td>
                     <td class="text-right">{{ $item->melting_foundry_return_pct }}</td>
@@ -59,7 +64,11 @@
                     <td class="text-right">{{ $item->ce_c }}</td>
                     <td class="text-right">{{ $item->ce_si }}</td>
                     <td class="text-right">{{ $item->ce_h }}</td>
-                    <td>{{ $item->mould_box_nos }}</td>
+                    <td>
+                        @foreach($item->lines as $line)
+                            <div>{{ $line->mould_box_nos }}</div>
+                        @endforeach
+                    </td>
                     <td>{{ $item->loading_time }}</td>
                     <td>{{ $item->heating_time }}</td>
                     <td>{{ $item->pouring_time }}</td>

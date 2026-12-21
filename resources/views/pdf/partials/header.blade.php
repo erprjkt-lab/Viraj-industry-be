@@ -1,4 +1,5 @@
-{{-- Expects: $docTitle, $docNumber, $docDate, $status, $metaRows (array of [label, value]) --}}
+{{-- Expects: $docTitle, $docNumber, $docDate, $status, $metaRows (array of [label, value]).
+     Optional: $numberLabel (default "No."), $dateLabel (default "Date"). --}}
 @php($company = \App\Models\CompanyInfo::current())
 <table class="classic-header-table">
     <tr>
@@ -30,9 +31,9 @@
 
 <table class="classic-meta-table" style="width: 100%;">
     <tr>
-        <td class="label" style="width: 18%;">No.</td>
+        <td class="label" style="width: 18%;">{{ $numberLabel ?? 'No.' }}</td>
         <td class="value" style="width: 32%;">{{ $docNumber }}</td>
-        <td class="label" style="width: 18%;">Date</td>
+        <td class="label" style="width: 18%;">{{ $dateLabel ?? 'Date' }}</td>
         <td class="value" style="width: 32%;">{{ $docDate }}</td>
     </tr>
     @if(!empty($metaRows))

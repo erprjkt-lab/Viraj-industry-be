@@ -102,6 +102,14 @@
                     <td class="slip-weight-col">&nbsp;</td>
                 </tr>
             @endfor
+            {{-- Blank space down to the totals, so the challan fills its page (see FullPagePdf). --}}
+            @if(($fillerHeight ?? 0) > 0)
+                <tr class="slip-filler-row">
+                    <td class="slip-no-col" style="height: {{ $fillerHeight }}px;"></td>
+                    <td class="slip-particulars-col"></td>
+                    <td class="slip-weight-col"></td>
+                </tr>
+            @endif
             <tr class="slip-total-row">
                 <td class="slip-no-col"></td>
                 <td class="slip-particulars-col text-right">Total Weight</td>

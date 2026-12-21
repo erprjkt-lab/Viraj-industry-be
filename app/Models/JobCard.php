@@ -66,6 +66,12 @@ class JobCard extends Model
         return $this->belongsTo(PartyMaster::class, 'party_id');
     }
 
+    /** The sales order line this card produces for, if any. Kept visible after the line is deleted. */
+    public function salesOrderLine(): BelongsTo
+    {
+        return $this->belongsTo(SalesOrderItem::class, 'sales_order_line_id')->withTrashed();
+    }
+
     public function outputLocation(): BelongsTo
     {
         return $this->belongsTo(Location::class, 'output_location_id');
