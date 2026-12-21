@@ -45,6 +45,7 @@ class ItemProcessRouteService
                 'process_id' => $step['process_id'],
                 'sequence_no' => $index + 1,
                 'cycle_time_seconds' => $step['cycle_time_seconds'] ?? $processes->get($step['process_id']),
+                'cavity' => max(1, (int) ($step['cavity'] ?? 1)),
                 'is_optional' => $step['is_optional'] ?? false,
                 'status' => 1,
                 'created_by' => $userId,

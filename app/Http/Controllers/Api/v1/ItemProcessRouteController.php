@@ -29,6 +29,7 @@ class ItemProcessRouteController extends ApiController
             'steps' => ['required', 'array', 'min:1'],
             'steps.*.process_id' => ['required', 'integer', 'exists:processes,id', 'distinct'],
             'steps.*.cycle_time_seconds' => ['nullable', 'integer', 'min:0'],
+            'steps.*.cavity' => ['nullable', 'integer', 'min:1'],
             'steps.*.is_optional' => ['nullable', 'boolean'],
         ]);
 

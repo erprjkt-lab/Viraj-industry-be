@@ -16,6 +16,7 @@ class ItemProcessRoute extends Model
         'process_id',
         'sequence_no',
         'cycle_time_seconds',
+        'cavity',
         'is_optional',
         'status',
         'created_by',
@@ -27,6 +28,7 @@ class ItemProcessRoute extends Model
         'process_id' => 'integer',
         'sequence_no' => 'integer',
         'cycle_time_seconds' => 'integer',
+        'cavity' => 'integer',
         'is_optional' => 'boolean',
         'status' => 'integer',
     ];
