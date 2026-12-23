@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Employee;
 use App\Models\ItemMaster;
+use App\Models\JobCard;
 use App\Models\Location;
 use App\Models\PartyMaster;
 use App\Models\Process;
@@ -85,6 +86,20 @@ class SalesOrderProductionStatusTest extends TestCase
         $this->assertEquals(40, $rows[$untouched->id]['not_started_qty']);
         $this->assertEquals(0, $rows[$untouched->id]['produced_qty']);
         $this->assertEquals(40, $rows[$untouched->id]['pending_qty']);
+
+        // For a new job card: both cards are open, so the line is fully covered.
+        $remaining = fn () => collect($this->getJson("/api/v1/sales-order-items?sales_order_id={$order->id}&with_job_card_qty=1")
+            ->assertStatus(200)->json('data'))->keyBy('id')->map(fn ($row) => $row['remaining_qty']);
+        $this->assertEquals(0, $remaining()[$line->id]);
+        $this->assertEquals(40, $remaining()[$untouched->id]);
+
+        // Once the first is completed only its 50 good pieces count: 200 - 50 - 100.
+        JobCard::whereKey($jobCardIds[0])->update(['status' => JobCard::STATUS_COMPLETED]);
+        $this->assertEquals(50, $remaining()[$line->id]);
+
+        // A deleted card covers nothing.
+        JobCard::whereKey($jobCardIds[1])->delete();
+        $this->assertEquals(150, $remaining()[$line->id]);
 
         // The plain list is unchanged.
         $this->assertArrayNotHasKey('pending_qty', $this->getJson("/api/v1/sales-order-items?sales_order_id={$order->id}")->json('data.0'));

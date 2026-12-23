@@ -2,10 +2,18 @@
 
 namespace App\Services;
 
+use App\Models\CuttingJob;
+use App\Models\InspectionReport;
 use App\Models\JobCard;
+use App\Models\JobCardBomRequirement;
+use App\Models\JobCardChallanItem;
+use App\Models\JobCardChallanRequest;
+use App\Models\MachinePlan;
+use App\Models\ProcessLog;
 use App\Repositories\ItemProcessRouteRepository;
 use App\Repositories\JobCardRepository;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class JobCardService
@@ -56,10 +64,48 @@ class JobCardService
 
     public function deleteJobCard(int $id)
     {
-        $jobCard = $this->repo->findById($id);
-        $this->assertDraft($jobCard, 'deleted');
+        return DB::transaction(function () use ($id) {
+            // Same row lock as ProcessLogService, so a first production log
+            // can't slip in between the checks and the delete.
+            $jobCard = JobCard::lockForUpdate()->findOrFail($id);
+            $this->assertDraft($jobCard, 'deleted');
+            $this->assertNothingLinked($jobCard);
 
-        return $this->repo->delete($id);
+            return $this->repo->delete($id);
+        });
+    }
+
+    /**
+     * A card stays in draft until its first production log, but material can be
+     * issued and pieces sent to a vendor before that. Deleting the card then
+     * would strand that stock, so it has to be undone first.
+     */
+    protected function assertNothingLinked(JobCard $jobCard): void
+    {
+        $onJobCard = fn (string $model) => $model::where('job_card_id', $jobCard->id);
+
+        $blockedBy = match (true) {
+            // Fully returned material is settled and doesn't block.
+            $onJobCard(JobCardBomRequirement::class)->whereRaw('issued_qty - returned_qty > 0.001')->exists() =>
+                'Material is issued to this job card. Return it or delete the material issue first.',
+            $onJobCard(JobCardChallanItem::class)->exists() =>
+                'This job card has an outsource challan. Delete the challan first.',
+            $onJobCard(JobCardChallanRequest::class)->exists() =>
+                'This job card has an outsource request. Delete the request first.',
+            $onJobCard(ProcessLog::class)->exists() =>
+                'This job card has production entries and can no longer be deleted.',
+            $onJobCard(InspectionReport::class)->exists() =>
+                'This job card has an inspection report and can no longer be deleted.',
+            $onJobCard(CuttingJob::class)->exists() =>
+                'This job card has a cutting job. Delete the cutting job first.',
+            $onJobCard(MachinePlan::class)->exists() =>
+                'This job card is on a machine plan and can no longer be deleted.',
+            default => null,
+        };
+
+        if ($blockedBy) {
+            throw ValidationException::withMessages(['job_card_id' => $blockedBy]);
+        }
     }
 
     protected function resolveRouteSteps(int $itemId, ?array $override): array

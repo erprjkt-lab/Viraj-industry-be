@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\v1\ComplaintResolutionController;
 use App\Http\Controllers\Api\v1\ConsumableController;
 use App\Http\Controllers\Api\v1\CustomerComplaintController;
 use App\Http\Controllers\Api\v1\CustomerController;
+use App\Http\Controllers\Api\v1\CustomerItemPriceController;
 use App\Http\Controllers\Api\v1\DashboardController;
 use App\Http\Controllers\Api\v1\DeliveryChallanController;
 use App\Http\Controllers\Api\v1\DeliveryChallanItemController;
@@ -115,7 +116,7 @@ return [
         'customers' => [
             'sales-enquiries', 'sales-quotations', 'sales-orders',
             'delivery-challans', 'sales-invoices', 'customer-complaints', 'job-cards',
-            'sales-order-production-status',
+            'sales-order-production-status', 'customer-item-prices',
         ],
         'suppliers' => [
             'purchase-enquiries', 'purchase-orders', 'grn', 'purchase-invoices',
@@ -126,7 +127,7 @@ return [
             'sales-enquiries', 'sales-quotations', 'sales-orders', 'delivery-challans', 'sales-invoices',
             'stock-transfer', 'opening-stock', 'stock-adjustments', 'stock', 'stock-issues', 'stock-requisitions',
             'job-cards', 'job-card-challans', 'item-bom', 'inspection-parameters', 'rejections',
-            'sales-order-production-status',
+            'sales-order-production-status', 'customer-item-prices',
         ],
         'raw-materials' => [
             'purchase-requisitions', 'purchase-enquiries', 'purchase-orders', 'grn', 'purchase-invoices',
@@ -683,6 +684,16 @@ return [
                 'post' => 'approve',
                 'pdf' => 'read',
             ],
+        ],
+
+        'customer-item-prices' => [
+            'label' => 'Customer Price List',
+            'icon' => 'tag',
+            'route' => 'customer-item-prices',
+            'parent_key' => 'sales',
+            'sequence' => 55,
+            'actions' => ['read', 'write', 'modify', 'delete'],
+            'controllers' => [CustomerItemPriceController::class],
         ],
 
         'customer-complaints' => [

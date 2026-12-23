@@ -10,9 +10,9 @@ class SalesOrderItemService
     {
     }
 
-    public function getItems(array $filters, int $perPage = 15)
+    public function getItems(array $filters, int $perPage = 15, bool $withJobCardQty = false)
     {
-        return $this->repo->findAll($filters, $perPage);
+        return $this->repo->findAll($filters, $perPage, $withJobCardQty);
     }
 
     public function getProductionStatus(array $filters, int $perPage = 15)

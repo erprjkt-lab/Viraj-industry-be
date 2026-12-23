@@ -41,6 +41,7 @@ class ItemResource extends JsonResource
             'material_grade' => $this->material_grade,
             'material_grade_name' => $this->whenLoaded('materialGrade', fn () => $this->materialGrade?->material_grade),
             'weight' => $this->weight,
+            'cavity' => $this->cavity,
 
             // Raw Material
             'material_type' => $this->material_type,

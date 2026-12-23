@@ -39,6 +39,7 @@ use App\Http\Controllers\Api\v1\JobCardChallanRequestController;
 use App\Http\Controllers\Api\v1\JobCardController;
 use App\Http\Controllers\Api\v1\JobCardMovementController;
 use App\Http\Controllers\Api\v1\FurnaceLogController;
+use App\Http\Controllers\Api\v1\CustomerItemPriceController;
 use App\Http\Controllers\Api\v1\ItemCostingController;
 use App\Http\Controllers\Api\v1\JobCardQtyRevisionController;
 use App\Http\Controllers\Api\v1\LabourCostController;
@@ -513,6 +514,10 @@ Route::prefix('v1')->group(function () {
 
         // Delivery challan items, item-wise flat listing across every challan (filters: item_id, delivery_challan_id, party_id, status, from_date, to_date)
         Route::get('delivery-challan-items', [DeliveryChallanItemController::class, 'index']);
+
+        // Customer price list: price history per customer + item (filters: item_id, party_id, from_date, to_date). A record only.
+        Route::apiResource('customer-item-prices', CustomerItemPriceController::class)
+            ->parameters(['customer-item-prices' => 'customerItemPrice']);
 
         // Sales invoices (bill against one or more delivery-challan lines, possibly across challans, or a direct invoice with its own stock-out)
         Route::apiResource('sales-invoices', SalesInvoiceController::class);

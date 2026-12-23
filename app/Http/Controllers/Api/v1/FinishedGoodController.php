@@ -59,6 +59,7 @@ class FinishedGoodController extends ApiController
             'drawing_file' => ['nullable', 'string', 'max:255'],
             'material_grade' => ['nullable', 'integer'],
             'weight' => ['nullable', 'numeric'],
+            'cavity' => ['nullable', 'integer', 'min:1', 'max:9999'],
         ]);
 
         $item = $this->itemService->createItem($data, $this->itemType);
@@ -92,6 +93,7 @@ class FinishedGoodController extends ApiController
             'drawing_file' => ['sometimes', 'nullable', 'string', 'max:255'],
             'material_grade' => ['sometimes', 'nullable', 'integer'],
             'weight' => ['sometimes', 'nullable', 'numeric'],
+            'cavity' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:9999'],
         ]);
 
         $item = $this->itemService->updateItem($this->itemType, (int) $id, $data);

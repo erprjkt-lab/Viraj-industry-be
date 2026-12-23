@@ -17,6 +17,8 @@ class JobCardResource extends JsonResource
             'party_name' => $this->whenLoaded('party', fn () => $this->party?->party_name),
             'item_id' => $this->item_id,
             'item_name' => $this->whenLoaded('item', fn () => $this->item?->item_name),
+            // The finished good's current cavity, not a copy taken at creation.
+            'item_cavity' => $this->whenLoaded('item', fn () => $this->item?->cavity),
             'item_revision' => $this->item_revision,
             'sales_order_line_id' => $this->sales_order_line_id,
             'sales_order_id' => $this->whenLoaded('salesOrderLine', fn () => $this->salesOrderLine?->sales_order_id),

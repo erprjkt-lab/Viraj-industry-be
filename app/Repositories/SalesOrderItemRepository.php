@@ -2,6 +2,7 @@
 
 namespace App\Repositories;
 
+use App\Models\JobCard;
 use App\Models\SalesOrderItem;
 use Illuminate\Support\Facades\DB;
 
@@ -82,8 +83,10 @@ class SalesOrderItemRepository
             });
         }
 
-        // Per line, over its linked job cards: finished qty received into store, and qty
-        // put on job cards.
+        // Per line, over its linked job cards: finished qty received into store, qty
+        // put on job cards, and qty those cards cover. A card still open covers all it
+        // was raised for; a finished one only what it really made, so pieces scrapped
+        // on it are left to be made again.
         if ($withProduced) {
             $receipts = DB::table('production_receipts')
                 ->whereNull('deleted_at')
@@ -95,10 +98,14 @@ class SalesOrderItemRepository
                 ->whereNull('job_cards.deleted_at')
                 ->whereNotNull('job_cards.sales_order_line_id')
                 ->groupBy('job_cards.sales_order_line_id')
-                ->selectRaw('job_cards.sales_order_line_id as line_id, SUM(COALESCE(r.qty, 0)) as produced_qty, SUM(job_cards.ordered_qty) as job_card_qty');
+                ->selectRaw('job_cards.sales_order_line_id as line_id, SUM(COALESCE(r.qty, 0)) as produced_qty, SUM(job_cards.ordered_qty) as job_card_qty')
+                ->selectRaw(
+                    'SUM(CASE WHEN job_cards.status IN (?, ?) THEN COALESCE(r.qty, 0) ELSE job_cards.ordered_qty END) as covered_qty',
+                    [JobCard::STATUS_COMPLETED, JobCard::STATUS_CLOSED]
+                );
 
             $query->leftJoinSub($lines, 'jc', 'jc.line_id', '=', 'sales_order_items.id')
-                ->selectRaw('COALESCE(jc.produced_qty, 0) as produced_qty, COALESCE(jc.job_card_qty, 0) as job_card_qty');
+                ->selectRaw('COALESCE(jc.produced_qty, 0) as produced_qty, COALESCE(jc.job_card_qty, 0) as job_card_qty, COALESCE(jc.covered_qty, 0) as covered_qty');
         }
 
         return $query->latest('sales_order_items.id')->paginate($perPage);
